@@ -1,10 +1,12 @@
 #include "desktop.h"
 #include "extract.h"
 #include "platform/dialogs.h"
+#include "platform/updater.h"
 #include <cstdio>
 #include <windows.h>
 
 int wmain(int argc, wchar_t** argv) {
+    const bool portable = px::stripPortable(argc, argv);
     const bool cli = argc > 1 && std::wstring_view(argv[1]) == L"--extract";
     if (cli) {
         const auto unbound = [](DWORD stream) {
@@ -31,7 +33,7 @@ int wmain(int argc, wchar_t** argv) {
         auto out = px::narrowPath(argv[argc - 1], error);
         if (error.empty()) status = px::extract(paths, out, error);
     } else if (error.empty())
-        status = px::runStudio(std::move(paths), error);
+        status = px::runStudio(std::move(paths), portable, error);
     if (error.empty()) return status;
     if (cli)
         std::fprintf(stderr, "ParamEx: %s\n", error.c_str());

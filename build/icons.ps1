@@ -25,16 +25,29 @@ public static class SmoothTileRamp
             for (int x = 0; x < size; ++x)
             {
                 Color pixel = image.GetPixel(x, y);
-                if (pixel.A == 0 || pixel.R > light.R + 2 || pixel.G > light.G + 2 || pixel.B > light.B + 2)
-                    continue;
+                if (pixel.A == 0) continue;
                 double u = (x + 0.5) / size, v = (y + 0.5) / size;
                 double t = Math.Min(1.0, Math.Max(0.0, (u * cos65 + v * sin65) / (cos65 + sin65)));
                 int r = (int)Math.Round(light.R + (dark.R - light.R) * t);
                 int g = (int)Math.Round(light.G + (dark.G - light.G) * t);
                 int b = (int)Math.Round(light.B + (dark.B - light.B) * t);
                 int delta = Math.Max(Math.Abs(pixel.R - r), Math.Max(Math.Abs(pixel.G - g), Math.Abs(pixel.B - b)));
-                if (delta * pixel.A <= 6 * 255)
-                    image.SetPixel(x, y, Color.FromArgb(pixel.A, r, g, b));
+                if (pixel.R <= light.R + 2 && pixel.G <= light.G + 2 && pixel.B <= light.B + 2 &&
+                    delta * pixel.A <= 6 * 255)
+                {
+                    // Shared shade boundaries keep each tile channel within one level of the ramp.
+                    t = Math.Round(t * 30) / 30;
+                    r = (int)Math.Round(light.R + (dark.R - light.R) * t);
+                    g = (int)Math.Round(light.G + (dark.G - light.G) * t);
+                    b = (int)Math.Round(light.B + (dark.B - light.B) * t);
+                }
+                else
+                {
+                    r = (pixel.R + 2) / 5 * 5;
+                    g = (pixel.G + 2) / 5 * 5;
+                    b = (pixel.B + 2) / 5 * 5;
+                }
+                image.SetPixel(x, y, Color.FromArgb(pixel.A, r, g, b));
             }
         }
     }
@@ -130,7 +143,7 @@ foreach ($frame in $frames) { $writer.Write([byte[]]$frame) }
 $writer.Dispose()
 $stream.Dispose()
 
-# Recompress RGBA PNG frames with adaptive PNG filters and zlib level 9.
+# Repeated RGBA pixels in each scanline compress well with PNG filter zero.
 $python = @('D:\miniforge3\envs\device-processing\python.exe', 'python') |
     Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
 if (!$python) { throw 'Python is required to optimize ParamEx.ico' }
@@ -148,37 +161,12 @@ for i in range(count):
     width, height = im.size
     raw = im.tobytes()
     stride = width * 4
-    prev = bytearray(stride)
-    filtered = bytearray()
-    for y in range(height):
-        row = raw[y * stride:(y + 1) * stride]
-        best_f, best_score, best_row = 0, 1 << 30, None
-        for f in (0, 1, 2, 4):
-            cand = bytearray(stride)
-            score = 0
-            for k in range(stride):
-                a = row[k - 4] if k >= 4 else 0
-                b = prev[k]
-                ul = prev[k - 4] if k >= 4 else 0
-                if f == 0: p = 0
-                elif f == 1: p = a
-                elif f == 2: p = b
-                else:
-                    pa, pb, pc = abs(b - ul), abs(a - ul), abs(a + b - 2 * ul)
-                    p = a if (pa <= pb and pa <= pc) else (b if pb <= pc else ul)
-                d = (row[k] - p) & 255
-                cand[k] = d
-                score += d if d <= 128 else 256 - d
-            if score < best_score:
-                best_score, best_f, best_row = score, f, cand
-        filtered.append(best_f)
-        filtered.extend(best_row)
-        prev = row
+    filtered = b''.join(b'\0' + raw[i:i + stride] for i in range(0, len(raw), stride))
     def chunk(tag, body):
         return struct.pack('>I', len(body)) + tag + body + struct.pack('>I', zlib.crc32(tag + body) & 0xffffffff)
     png = (b'\x89PNG\r\n\x1a\n' +
            chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0)) +
-           chunk(b'IDAT', zlib.compress(bytes(filtered), 9)) +
+           chunk(b'IDAT', zlib.compress(filtered, 9)) +
            chunk(b'IEND', b''))
     frames.append(png)
     meta.append((w, h, c, r, planes, bpp, len(png)))
@@ -190,8 +178,8 @@ for w, h, c, r, planes, bpp, length in meta:
     offset += length
 for png in frames:
     out.extend(png)
-if len(out) > 17900:
-    raise RuntimeError(f'ParamEx.ico exceeds 17,900 bytes ({len(out)})')
+if len(out) > 12500:
+    raise RuntimeError(f'ParamEx.ico exceeds 12,500 bytes ({len(out)})')
 open(path, 'wb').write(out)
 "@
 if ($LASTEXITCODE -ne 0) { throw "PNG optimization failed ($LASTEXITCODE)" }

@@ -70,6 +70,8 @@ flowchart TD
 
 ### 4. `src/platform` & `src/ui` — Modern Direct2D / DirectComposition Studio
 
+- Interactive launches install and forward their arguments to `%LOCALAPPDATA%\Programs\ParamEx\ParamEx.exe`, which owns the Start Menu shortcut and per-user `.paramex` association.
+  `--portable`, build checkouts and the batch CLI skip installation. If the per-user home is unavailable, Studio opens in place.
 - Interactive Studio schedules release checks on a cancellable worker separate from measurement I/O. Inbox WinHTTP fetches bounded HTTPS responses from the ParamEx GitHub release. The updater matches the tag and asset URL, then checks the executable's size, PE prefix and BCrypt SHA-256 against the release digest or the exact entry in `SHA256SUMS.txt`. It flushes a sibling `.new` file, renames the running executable to `.old`, and restores it if the final rename fails. Interactive startup cleans up stale siblings. The CLI and preview renderer never schedule checks.
 - **Surface & Palette:** Premultiplied-alpha DirectComposition + Direct2D swap chain (layered fallback when composition is unavailable), per-monitor DPI v2 scaling, precision-instrument palette, zero flicker on resize (`SWP_NOREDRAW` + synchronous commit).
 - **Split-Shell Studio Layout:**

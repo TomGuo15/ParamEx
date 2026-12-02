@@ -65,7 +65,7 @@ struct Desktop {
     HFONT font = nullptr;
     unsigned dpi = 96, generation = 0;
     int wheelRemainder = 0;
-    bool closing = false, pressed = false;
+    bool closing = false, pressed = false, portable = false;
     Studio studio;
     Surface surface{studio.measurer()};
     Workspace data;
@@ -135,21 +135,13 @@ struct Desktop {
             if (!error.empty() || MessageBoxW(hwnd, question.data(), L"ParamEx Update",
                     MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) != IDOK) return;
         }
-        auto args = "\"" + exePath + '"';
-        if (!sessionPath.empty()) args.append(" \"").append(sessionPath) += '"';
-        auto command = widePath(args, error);
-        auto executable = widePath(exePath, error);
-        if (!error.empty()) { report(std::move(error)); return; }
-        STARTUPINFOW startup{};
-        startup.cb = sizeof(startup);
-        PROCESS_INFORMATION process{};
-        if (!CreateProcessW(executable.data(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr,
-                            &startup, &process)) {
+        Vector<Text> args;
+        if (portable) args.emplace_back("--portable");
+        if (!sessionPath.empty()) args.push_back(sessionPath);
+        if (!launchStudio(exePath, args)) {
             report("Could not start the updated Studio");
             return;
         }
-        CloseHandle(process.hThread);
-        CloseHandle(process.hProcess);
         DestroyWindow(hwnd);
     }
     void report(Text text) {
@@ -494,7 +486,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) noexcept {
     return desktop->message(msg, wp, lp);
 }
 } // namespace
-int runStudio(Vector<Text> initial, Text& error) {
+int runStudio(Vector<Text> initial, bool portable, Text& error) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {
         error = "Could not initialize the Windows desktop";
@@ -503,7 +495,12 @@ int runStudio(Vector<Text> initial, Text& error) {
     struct Apartment {
         ~Apartment() { CoUninitialize(); }
     } apartment;
+    auto exe = updateExePath();
+    if (!portable && handoffStudio(exe, initial)) return 0;
+    cleanupUpdate(exe);
     Desktop d;
+    d.exePath = std::move(exe);
+    d.portable = portable;
     auto module = GetModuleHandleW(nullptr);
     WNDCLASSW wc{};
     wc.lpfnWndProc = procedure;
@@ -529,8 +526,6 @@ int runStudio(Vector<Text> initial, Text& error) {
     }
     ShowWindow(w, SW_SHOWNORMAL);
     UpdateWindow(w);
-    d.exePath = updateExePath();
-    cleanupUpdate(d.exePath);
     SetTimer(w, updateTimer, 2500, nullptr);
     if (!initial.empty()) d.load(std::move(initial));
     MSG m{};

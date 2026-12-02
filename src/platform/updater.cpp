@@ -1,7 +1,10 @@
 #include "platform/updater.h"
 #include "core/json.h"
 #include "platform/dialogs.h"
+#include "platform/files.h"
 #include "platform/fingerprint.h"
+#include "platform/registration.h"
+#include <shlobj.h>
 #include <winhttp.h>
 
 namespace px {
@@ -156,22 +159,30 @@ struct Stage {
         if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
         if (path) DeleteFileW(path);
     }
-    bool replace(const InstallLock& install, Str bytes, HANDLE cancel) {
+    bool replace(const InstallLock& install, Str bytes, HANDLE cancel, bool allowFirstInstall = false) {
         DWORD written{};
         if (!WriteFile(h, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) ||
             written != bytes.size() || !FlushFileBuffers(h)) return false;
         CloseHandle(h);
         h = INVALID_HANDLE_VALUE;
         const auto target = install.target.data(), old = install.old.data();
-        if (!moveAside(target, old, cancel)) return false;
+        const bool hadTarget = moveAside(target, old, cancel);
+        if (!hadTarget && !(allowFirstInstall && GetLastError() == ERROR_FILE_NOT_FOUND)) return false;
         if (!MoveFileExW(path, target, 0)) {
-            moveAside(old, target, nullptr); // Complete rollback even if shutdown has begun.
+            if (hadTarget) moveAside(old, target, nullptr); // Roll back even during shutdown.
             return false;
         }
         path = nullptr;
         return true;
     }
 };
+
+Text environmentPath(const wchar_t* name) {
+    wchar_t path[32768];
+    auto n = GetEnvironmentVariableW(name, path, static_cast<DWORD>(std::size(path)));
+    Text error;
+    return n && n < std::size(path) ? narrowPath({path, n}, error) : Text();
+}
 }
 
 Text updateExePath() {
@@ -179,6 +190,96 @@ Text updateExePath() {
     DWORD n = GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
     Text error;
     return n && n < std::size(path) ? narrowPath({path, n}, error) : Text();
+}
+
+bool stripPortable(int& argc, wchar_t** argv) {
+    int kept = 1;
+    for (int i = 1; i < argc; ++i)
+        if (std::wstring_view(argv[i]) != L"--portable") argv[kept++] = argv[i];
+    bool portable = kept < argc;
+    argc = kept;
+    argv[argc] = nullptr;
+    return portable;
+}
+
+bool inBuildTree(const Text& exe) {
+    Text error;
+    auto parent = parentPath(parentPath(absolutePath(exe, error)));
+    for (int i = 0; i < 2 && !parent.empty(); ++i) {
+        if (exists(parent + "/build/build-cpp.ps1", error)) return true;
+        parent = parentPath(parent);
+    }
+    return false;
+}
+
+Text studioCommand(const Text& exe, const Vector<Text>& arguments) {
+    Text command = "\"" + exe + '"';
+    for (auto& arg : arguments) {
+        command += " \"";
+        size_t slashes = 0;
+        for (char c : arg) {
+            if (c == '\\') {
+                ++slashes;
+            } else {
+                // A quote preceded by n literal backslashes needs 2n+1 escapes.
+                if (c == '"') command += Text(slashes + 1, '\\');
+                slashes = 0;
+            }
+            command += c;
+        }
+        command += Text(slashes, '\\');
+        command += '"';
+    }
+    return command;
+}
+
+bool launchStudio(const Text& exe, const Vector<Text>& arguments) {
+    Text error;
+    auto executable = widePath(exe, error);
+    auto command = widePath(studioCommand(exe, arguments), error);
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    if (!error.empty() || !CreateProcessW(executable.data(), command.data(), nullptr, nullptr, FALSE, 0,
+                                          nullptr, nullptr, &startup, &process)) return false;
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return true;
+}
+
+Text installStudio(const Text& sourceExe, const Text& localAppData) {
+    if (sourceExe.empty() || localAppData.empty()) return {};
+    Text error;
+    auto dir = joinPath(localAppData, "Programs/ParamEx", error);
+    auto target = dir + "/ParamEx.exe";
+    std::replace(target.begin(), target.end(), '/', '\\');
+    if (samePath(sourceExe, target, error)) return target;
+    if (!makeDirectories(dir, error)) return {};
+    InstallLock lock(target);
+    if (lock.h == INVALID_HANDLE_VALUE) return {};
+    auto bytes = readBytes(sourceExe, error);
+    if (!error.empty() || bytes.empty()) return {};
+    Stage stage(lock.staged.data());
+    if (stage.h == INVALID_HANDLE_VALUE || !stage.replace(lock, bytes, nullptr, true)) return {};
+    return target;
+}
+
+bool handoffStudio(const Text& exe, const Vector<Text>& arguments) {
+    if (exe.empty() || inBuildTree(exe)) return false;
+    auto target = installStudio(exe, environmentPath(L"LOCALAPPDATA"));
+    if (target.empty()) return false;
+    auto roaming = environmentPath(L"APPDATA");
+    if (!roaming.empty())
+        saveStudioShortcut(target, roaming + "\\Microsoft\\Windows\\Start Menu\\Programs");
+    HKEY classes;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes", 0, nullptr, 0,
+                        KEY_READ | KEY_WRITE, nullptr, &classes, nullptr) == ERROR_SUCCESS) {
+        bool changed = registerSessionType(classes, target);
+        RegCloseKey(classes);
+        if (changed) SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    }
+    Text error;
+    return !samePath(exe, target, error) && launchStudio(target, arguments);
 }
 
 void cleanupUpdate(const Text& target) {

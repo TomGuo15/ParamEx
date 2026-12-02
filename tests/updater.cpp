@@ -2,7 +2,11 @@
 #include "core/version.h"
 #include "platform/fingerprint.h"
 #include "platform/dialogs.h"
+#include "platform/registration.h"
 #include "platform/updater.h"
+#include <shellapi.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -64,6 +68,132 @@ std::string read(const fs::path& path) {
     return {std::istreambuf_iterator<char>(in), {}};
 }
 
+Text utf8Path(const fs::path& path) {
+    Text error;
+    auto text = narrowPath(path.native(), error);
+    CHECK(error.empty());
+    return text;
+}
+
+void checkStudioArguments() {
+    wchar_t exe[] = L"ParamEx.exe", flag[] = L"--portable", file[] = L"sample.paramex",
+            other[] = L"sample--portable.csv";
+    wchar_t* argv[] = {exe, flag, file, other, flag, nullptr};
+    int argc = 5;
+    CHECK(stripPortable(argc, argv));
+    CHECK(argc == 3 && argv[0] == exe && argv[1] == file && argv[2] == other);
+    CHECK(!stripPortable(argc, argv) && argc == 3);
+
+    const Text path = "C:\\App Home\\ParamEx.exe";
+    const Vector<Text> args = {"", "plain", "data \tfile.paramex", "曲線.csv",
+                               "directory ending in\\", "a\\\\\"quoted\"file", "\""};
+    Text error;
+    const auto command = wideText(studioCommand(path, args), error);
+    CHECK(error.empty());
+    int count = 0;
+    auto parsed = CommandLineToArgvW(command.data(), &count);
+    CHECK(parsed && count == static_cast<int>(args.size()) + 1 && narrowPath(parsed[0], error) == path);
+    for (size_t i = 0; i < args.size(); ++i)
+        CHECK(narrowPath(parsed[i + 1], error) == args[i]);
+    CHECK(error.empty());
+    LocalFree(parsed);
+}
+
+void checkBuildTree(const fs::path& repo) {
+    CHECK(fs::create_directories(repo / "build"));
+    CHECK(fs::create_directories(repo / "dist"));
+    CHECK(fs::create_directories(repo / "obj" / "cpp-release"));
+    const auto dist = utf8Path(repo / "dist" / "ParamEx.exe");
+    const auto obj = utf8Path(repo / "obj" / "cpp-release" / "ParamEx.exe");
+    CHECK(!inBuildTree(dist) && !inBuildTree(obj));
+    write(repo / "build" / "build-cpp.ps1", "");
+    CHECK(inBuildTree(dist) && inBuildTree(obj));
+}
+
+void checkShortcut(const fs::path& exe, const fs::path& menu) {
+    using Microsoft::WRL::ComPtr;
+    CHECK(fs::create_directory(menu));
+    CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
+    {
+        saveStudioShortcut(utf8Path(exe), utf8Path(menu));
+        ComPtr<IShellLinkW> link;
+        ComPtr<IPersistFile> persisted;
+        CHECK(SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))));
+        CHECK(SUCCEEDED(link.As(&persisted)));
+        CHECK(SUCCEEDED(persisted->Load((menu / "ParamEx.lnk").c_str(), STGM_READ)));
+        wchar_t value[MAX_PATH]{};
+        int icon = -1;
+        CHECK(SUCCEEDED(link->GetPath(value, MAX_PATH, nullptr, 0)) && exe == value);
+        CHECK(SUCCEEDED(link->GetWorkingDirectory(value, MAX_PATH)) && exe.parent_path() == value);
+        CHECK(SUCCEEDED(link->GetIconLocation(value, MAX_PATH, &icon)) && exe == value && icon == 0);
+        CHECK(SUCCEEDED(link->GetDescription(value, MAX_PATH)) &&
+              std::wstring_view(value) == L"Thin-film transistor, TLM and dielectric parameter extraction");
+    }
+    CoUninitialize();
+}
+
+bool regValueEquals(HKEY root, const wchar_t* subkey, const std::wstring& expected) {
+    wchar_t value[1024];
+    DWORD bytes = sizeof(value);
+    return RegGetValueW(root, subkey, nullptr, RRF_RT_REG_SZ, nullptr, value, &bytes) == ERROR_SUCCESS &&
+           expected == value;
+}
+
+void checkAssociation(const fs::path& exe, const std::wstring& uniqueName) {
+    const std::wstring key = L"Software\\" + uniqueName;
+    HKEY root{};
+    DWORD disposition = 0;
+    CHECK(RegCreateKeyExW(HKEY_CURRENT_USER, key.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &root,
+                          &disposition) == ERROR_SUCCESS && disposition == REG_CREATED_NEW_KEY);
+    const auto path = utf8Path(exe);
+    constexpr auto commandKey = L"ParamEx.Session\\shell\\open\\command";
+    constexpr auto iconKey = L"ParamEx.Session\\DefaultIcon";
+    const std::wstring quoted = L"\"" + exe.native() + L"\"";
+    const bool created = registerSessionType(root, path);
+    const bool values = regValueEquals(root, L".paramex", L"ParamEx.Session") &&
+                        regValueEquals(root, L"ParamEx.Session", L"ParamEx Session") &&
+                        regValueEquals(root, iconKey, quoted + L",0") &&
+                        regValueEquals(root, commandKey, quoted + L" \"%1\"");
+    const bool unchanged = !registerSessionType(root, path);
+    const bool repairedIcon = RegDeleteKeyW(root, iconKey) == ERROR_SUCCESS &&
+                              !registerSessionType(root, path) && regValueEquals(root, iconKey, quoted + L",0");
+    constexpr wchar_t stale[] = L"previous.exe";
+    const bool repairedCommand = RegSetKeyValueW(root, commandKey, nullptr, REG_SZ, stale, sizeof(stale)) ==
+                                 ERROR_SUCCESS && registerSessionType(root, path) &&
+                                 regValueEquals(root, commandKey, quoted + L" \"%1\"");
+    CHECK(RegCloseKey(root) == ERROR_SUCCESS);
+    CHECK(RegDeleteTreeW(HKEY_CURRENT_USER, key.c_str()) == ERROR_SUCCESS);
+    CHECK(created && values && unchanged && repairedIcon && repairedCommand);
+}
+
+void checkStudioInstall(const fs::path& dir) {
+    const auto downloaded = dir / "Downloads" / "ParamEx-v2.1.2-windows-x64.exe";
+    const auto local = dir / "Local AppData", exe = local / "Programs" / "ParamEx" / "ParamEx.exe";
+    CHECK(fs::create_directories(downloaded.parent_path()) && fs::create_directory(local));
+    write(downloaded, "first");
+    const auto source = utf8Path(downloaded), home = utf8Path(local), expected = utf8Path(exe);
+    CHECK(installStudio(source, home) == expected && read(exe) == "first");
+    CHECK(installStudio(utf8Path(exe.parent_path() / "PARAMEX.EXE"), home) == expected);
+    CHECK(!fs::exists(exe.parent_path() / "ParamEx.exe.old"));
+    const HANDLE running = CreateFileW(exe.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(running != INVALID_HANDLE_VALUE);
+    write(downloaded, "replacement");
+    CHECK(installStudio(source, home) == expected && read(exe) == "replacement");
+    char oldBytes[5];
+    DWORD readBytes = 0;
+    CHECK(ReadFile(running, oldBytes, sizeof(oldBytes), &readBytes, nullptr) && readBytes == sizeof(oldBytes));
+    CHECK(std::string_view(oldBytes, readBytes) == "first");
+    CHECK(CloseHandle(running));
+    CHECK(read(downloaded) == "replacement");
+
+    const auto blocked = dir / "unwritable";
+    write(blocked, "regular file");
+    CHECK(installStudio(source, utf8Path(blocked)).empty() && read(downloaded) == "replacement");
+    checkShortcut(exe, dir / "Menu");
+    checkAssociation(exe, dir.parent_path().filename().native());
+}
+
 void checkVersions() {
     CHECK(validSemVer(appVersion) && validSemVer("0.0.0"));
     for (auto bad : {"", "2", "2.1", "2.1.", ".1.0", "2..0", "2.1.0.", "2.1.0.4",
@@ -81,6 +211,12 @@ void test_updater() {
     const auto dir = fs::temp_directory_path() / ("ParamEx-update-" +
         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     CHECK(fs::create_directory(dir));
+    const auto studio = dir / "Studio";
+    CHECK(fs::create_directory(studio));
+    checkStudioArguments();
+    checkBuildTree(studio / "checkout");
+    checkStudioInstall(studio);
+    CHECK(fs::remove_all(studio) > 0);
     const auto target = dir / "ParamEx.exe", old = dir / "ParamEx.exe.old", staged = dir / "ParamEx.exe.new";
     Text error;
     const auto targetPath = narrowPath(target.native(), error);

@@ -9,7 +9,10 @@ ParamEx is a Windows 10/11 x64 desktop studio and batch extractor for thin-film 
 3. Compare measurements in the results grid and its pinned **Overall** row. **Ctrl+S** saves the session, including source fingerprints, geometry and reviews. **Ctrl+E** exports `results.xlsx`, `Results.csv`, `Summary.csv`, `Diagnostics.csv` and `session.paramex` together. To export only the workbook or the Results CSV, use **Export ▾**.
 
 
-### Studio updates
+### Studio installation and updates
+
+Opening a downloaded Studio installs it for your account at `%LOCALAPPDATA%\Programs\ParamEx\ParamEx.exe`, adds **ParamEx** to the Start Menu, and registers `.paramex` sessions to open in Studio.
+Use `--portable` to run in place. Batch extraction and builds launched from a developer checkout also run in place.
 
 Studio checks the ParamEx GitHub releases shortly after launch and every six hours. You can also open **? → Check for updates**. Studio downloads the Windows x64 executable over HTTPS with WinHTTP and verifies its SHA-256 with BCrypt before installing it beside the running copy. Installation requires write access to the executable's folder.
 
