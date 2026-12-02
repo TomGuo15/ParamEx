@@ -96,6 +96,13 @@ bool Workspace::save(const Text& path, Text& error) const {
     auto bytes = sessionAt(parentPath(dest), error);
     return saveFile(*this, dest, bytes, {}, error);
 }
+bool Workspace::matchesSavedSession(const Text& path) const {
+    if (path.empty()) return false;
+    Text error;
+    auto current = sessionAt(parentPath(path), error);
+    auto saved = readBytes(path, error);
+    return error.empty() && current == saved;
+}
 bool Workspace::exportTable(const Text& path, Text& error) const {
     error.clear();
     auto dest = absolutePath(path, error);

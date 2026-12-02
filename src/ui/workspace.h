@@ -29,6 +29,7 @@ struct Workspace {
     bool applyCi(size_t row, Text& error);
     void reset(size_t row, std::string_view metric, std::string_view branch);
     bool save(const Text& path, Text& error) const;
+    bool matchesSavedSession(const Text& path) const;
     bool bundle(const Text& directory, Text& error) const;
     bool exportTable(const Text& path, Text& error) const;
 

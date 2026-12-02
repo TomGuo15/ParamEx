@@ -13,7 +13,7 @@ $flags = @('/nologo','/std:c++20','/O1','/Oi','/Os','/Ob1','/GL','/Gy','/Gw','/M
            '/Zc:throwingNew','/Zc:threadSafeInit-','/D_USE_STD_VECTOR_ALGORITHMS=0',
            '/DUNICODE','/D_UNICODE','/DNOMINMAX','/DWIN32_LEAN_AND_MEAN','/DNDEBUG',"/I$src","/I$root\tests","/I$root")
 $link = @('/nologo','/MACHINE:X64','/LTCG','/OPT:REF','/OPT:ICF=10','/INCREMENTAL:NO','/WX',
-          '/NODEFAULTLIB:libucrt.lib','ucrt.lib','kernel32.lib','bcrypt.lib','dwrite.lib','ole32.lib','uuid.lib',
+          '/NODEFAULTLIB:libucrt.lib','ucrt.lib','kernel32.lib','bcrypt.lib','winhttp.lib','dwrite.lib','ole32.lib','uuid.lib',
           'd2d1.lib','d3d11.lib','dxgi.lib','dcomp.lib','windowscodecs.lib','dwmapi.lib','shell32.lib',
           'user32.lib','gdi32.lib','advapi32.lib')
 $portable = @('core','io','physics')
@@ -64,7 +64,7 @@ try {
     $dlls = @($imports | ForEach-Object { if ($_ -match '^\s+([\w.-]+\.dll)\s*$') { $matches[1] } })
     if (!$dlls) { throw 'No PE imports found' }
     foreach ($dll in $dlls) {
-        if ($dll -notmatch '^(api-ms-win-crt-[a-z0-9-]+|ucrtbase|kernel32|bcrypt|dwrite|ole32|user32|gdi32|dwmapi|comdlg32|shell32|advapi32|d2d1|d3d11|dxgi|dcomp|windowscodecs)\.dll$') {
+        if ($dll -notmatch '^(api-ms-win-crt-[a-z0-9-]+|ucrtbase|kernel32|bcrypt|winhttp|dwrite|ole32|user32|gdi32|dwmapi|comdlg32|shell32|advapi32|d2d1|d3d11|dxgi|dcomp|windowscodecs)\.dll$') {
             throw "Unexpected import $dll"
         }
     }

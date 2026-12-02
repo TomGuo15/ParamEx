@@ -1,4 +1,4 @@
-# ParamEx 2.0
+# ParamEx 2.1
 
 ParamEx is a Windows 10/11 x64 desktop studio and batch extractor for thin-film transistor, contact-resistance and dielectric measurements. The native C++20 executable uses Direct2D, DirectWrite and DirectComposition and needs only Windows inbox DLLs. The unpacked `dist\ParamEx.exe` has a strict **350 KiB** size limit.
 
@@ -8,6 +8,12 @@ ParamEx is a Windows 10/11 x64 desktop studio and batch extractor for thin-film 
 2. Choose **Transfer**, **Output** or **TLM**. Select a device or group in the sidebar and edit its **Parameters**. Plots and results switch together. Drag a plot handle or click a range endpoint, then enter a reason to save a reviewed window.
 3. Compare measurements in the results grid and its pinned **Overall** row. **Ctrl+S** saves the session, including source fingerprints, geometry and reviews. **Ctrl+E** exports `results.xlsx`, `Results.csv`, `Summary.csv`, `Diagnostics.csv` and `session.paramex` together. To export only the workbook or the Results CSV, use **Export ▾**.
 
+
+### Studio updates
+
+Studio checks the ParamEx GitHub releases shortly after launch and every six hours. You can also open **? → Check for updates**. Studio downloads the Windows x64 executable over HTTPS with WinHTTP and verifies its SHA-256 with BCrypt before installing it beside the running copy. Installation requires write access to the executable's folder.
+
+Keep working until your next launch, or select **Restart · vX.Y.Z** to use the update immediately. Restart reopens your last opened or saved `.paramex` file. If you have unsaved measurements or edits, choose **Cancel** and save them first. Batch extraction runs offline.
 
 ### Characterization
 

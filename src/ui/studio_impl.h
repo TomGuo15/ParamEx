@@ -54,6 +54,8 @@ enum class Act {
     workspace,
     guide,
     guideTab,
+    checkUpdate,
+    restartUpdate,
     exports,
     sweep,
     device,

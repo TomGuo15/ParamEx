@@ -1,5 +1,6 @@
 #include "studio_impl.h"
 #include "guide_latex.h"
+#include "core/version.h"
 
 namespace px {
 using namespace ui;
@@ -54,19 +55,31 @@ void Studio::Impl::drawEquation(Painter& painter, const Item& item) {
 }
 
 void Studio::Impl::guide() {
+    targets.clear(); // Only controls on the modal guide can receive input.
     add(Mark::fill, {0, 0, width, height}, 0x73000f30);
     const float w = std::min(880.f, width - 64), h = std::min(576.f, height - 56);
     guideBox = {(width - w) / 2, (height - h) / 2, w, h};
     const auto r = guideBox;
     const float left = r.x + 24, right = r.x + w - 24;
     plate(r, white, edge, 10);
-    label({left, r.y + 13, 185, 31}, "Technical Guide", {19, primary, true});
+    const float titleWidth = measure.advance("Technical Guide", 19, true);
+    label({left, r.y + 13, titleWidth, 31}, "Technical Guide", {19, primary, true});
+    label({left + titleWidth + 10, r.y + 19, 95, 19}, Text("v") + appVersion, {12, muted});
     constexpr Str pages[]{"Transfer", "Output", "TLM"};
     R tabs{r.x + (w - 222) / 2, r.y + 12, 222, 30};
     plate(tabs, mat, edge, 7);
     for (unsigned i = 0; i < std::size(pages); ++i)
         segment({tabs.x + 3 + i * 72, tabs.y + 3, 72, 24}, pages[i], Act::guideTab, i, s.guideTab == i);
     const R close = guideClose();
+    constexpr const char* statuses[]{"Check for updates", "Checking…", "Up to date", "Check failed · Retry",
+                                     "Folder is read-only · Retry"};
+    const auto title = s.updateVersion.empty()
+        ? Text(statuses[static_cast<size_t>(s.updateState)]) : "Restart to v" + s.updateVersion;
+    const auto update = !s.updateVersion.empty() ? Act::restartUpdate
+                      : s.updateState == UpdateView::checking ? Act::none : Act::checkUpdate;
+    const auto display = middle(measure, title, close.x - tabs.x - tabs.w - 32, 11.5f, true);
+    const float linkWidth = measure.advance(display, 11.5f, true) + 12;
+    link({close.x - linkWidth - 8, close.y, linkWidth, close.h}, display, update);
     if (close.contains(pointerX, pointerY)) plate(close, raised, edge, 5);
     add(Mark::close, close, colors[muted]);
     line(left, r.y + 54, right, r.y + 54, edge);

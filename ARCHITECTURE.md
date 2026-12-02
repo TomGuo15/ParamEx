@@ -1,4 +1,4 @@
-# ParamEx 2.0 Architecture
+# ParamEx 2.1 Architecture
 
 ParamEx is a portable Windows x64 scientific desktop application and CLI for thin-film transistor (TFT), contact (TLM), and gate-dielectric (C-V / C-f) characterization. Written in pure C++20 with Win32, Direct2D, DirectWrite, DirectComposition, and WIC, linking only inbox `ucrt.lib` and Windows OS DLLs.
 
@@ -69,6 +69,8 @@ flowchart TD
   - All stored/exported statistics are strictly numeric (never `mean ± std` text strings): `Mean`, sample `SD` (`ddof = 1`), valid `n`, **`CoV (%)`** strictly on ratio-scale metrics ($\mu_\text{sat}, \mu_\text{lin}, \mu_0, SS, K, I_\text{on}, C_\text{i}, R_\text{c} W, R_\text{sh}$), **`GSD`** ($\exp(\text{SD}(\ln x))$) on log-scale metrics ($I_\text{off}, I_\text{on}/I_\text{off}$), and **`Mean`/`SD` only** (blank spread) on offset/signed metrics ($V_\text{T}, V_\text{on}, \Delta V_\text{T}$).
 
 ### 4. `src/platform` & `src/ui` — Modern Direct2D / DirectComposition Studio
+
+- Interactive Studio schedules release checks on a cancellable worker separate from measurement I/O. Inbox WinHTTP fetches bounded HTTPS responses from the ParamEx GitHub release. The updater matches the tag and asset URL, then checks the executable's size, PE prefix and BCrypt SHA-256 against the release digest or the exact entry in `SHA256SUMS.txt`. It flushes a sibling `.new` file, renames the running executable to `.old`, and restores it if the final rename fails. Interactive startup cleans up stale siblings. The CLI and preview renderer never schedule checks.
 - **Surface & Palette:** Premultiplied-alpha DirectComposition + Direct2D swap chain (layered fallback when composition is unavailable), per-monitor DPI v2 scaling, precision-instrument palette, zero flicker on resize (`SWP_NOREDRAW` + synchronous commit).
 - **Split-Shell Studio Layout:**
   1. **Left Device Rail & Parameters Inspector:** Collapsible TLM group/device list, companion measurement tags (`C–f`, `C–V`, `Out`), status pills (`Auto`, `Reviewed`, `Warn`, `Corrupt`), empty-state drop target, and device/global geometry ($W, L, C_{\mathrm{ox}}$ with `C–f`/`C–V` link or dielectric stack calculator).

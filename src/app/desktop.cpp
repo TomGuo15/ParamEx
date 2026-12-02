@@ -4,6 +4,7 @@
 #include "platform/surface.h"
 #include "ui/studio.h"
 #include "ui/workspace.h"
+#include "platform/updater.h"
 #include <windows.h>
 #include <objbase.h>
 #include <windowsx.h>
@@ -15,6 +16,8 @@
 namespace px {
 namespace {
 constexpr UINT finished = WM_APP + 1;
+constexpr UINT updateFinished = WM_APP + 2;
+constexpr UINT_PTR updateTimer = 1;
 using Action = StudioAction;
 bool isSession(const Vector<Text>& paths) {
     return paths.size() == 1 && paths.front().size() >= 8 &&
@@ -67,8 +70,18 @@ struct Desktop {
     Surface surface{studio.measurer()};
     Workspace data;
     std::unique_ptr<Job> job;
+    Text exePath;
+    HANDLE updateThread = nullptr, cancelUpdate = nullptr;
+    Text installedVersion, sessionPath;
+    UpdateResult updateResult = UpdateResult::Failed;
     Vector<Vector<Text>> queue;
     ~Desktop() {
+        if (updateThread) {
+            SetEvent(cancelUpdate);
+            WaitForSingleObject(updateThread, INFINITE);
+            CloseHandle(updateThread);
+        }
+        if (cancelUpdate) CloseHandle(cancelUpdate);
         // WM_CLOSE normally drains the worker through its completion message. A
         // quit posted by the host must also keep its data alive until it exits.
         if (job) WaitForSingleObject(job->thread, INFINITE);
@@ -77,6 +90,68 @@ struct Desktop {
     int px(float dip) const { return int(std::lround(dip * dpi / 96)); }
     float dip(int physical) const { return physical * 96.f / dpi; }
     void refresh() { InvalidateRect(hwnd, nullptr, FALSE); }
+    static DWORD WINAPI runUpdate(void* arg) noexcept {
+        auto& d = *static_cast<Desktop*>(arg);
+        d.updateResult = checkUpdate(d.exePath, d.cancelUpdate, d.installedVersion);
+        PostMessageW(d.hwnd, updateFinished, 0, 0);
+        return 0;
+    }
+    void startUpdate() {
+        if (closing || updateThread || !studio.updateVersion.empty()) return;
+        SetTimer(hwnd, updateTimer, 6 * 60 * 60 * 1000, nullptr);
+        if (!cancelUpdate) cancelUpdate = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (cancelUpdate && !exePath.empty())
+            updateThread = CreateThread(nullptr, 0, runUpdate, this, 0, nullptr);
+        studio.updateState = updateThread ? UpdateView::checking : UpdateView::failed;
+        studio.invalidate();
+        refresh();
+    }
+    void finishUpdate() {
+        if (!updateThread) return;
+        WaitForSingleObject(updateThread, INFINITE);
+        CloseHandle(updateThread);
+        updateThread = nullptr;
+        switch (updateResult) {
+        case UpdateResult::Installed:
+            studio.updateVersion = std::move(installedVersion);
+            KillTimer(hwnd, updateTimer);
+            break;
+        case UpdateResult::Current: studio.updateState = UpdateView::current; break;
+        case UpdateResult::NotWritable: studio.updateState = UpdateView::notWritable; break;
+        case UpdateResult::Failed: studio.updateState = UpdateView::failed; break;
+        }
+        studio.invalidate();
+        refresh();
+    }
+    void restart() {
+        if (studio.updateVersion.empty() || closing) return;
+        Text error;
+        if ((!sessionPath.empty() || !data.session.cohorts.empty()) && !data.matchesSavedSession(sessionPath)) {
+            Text prompt = sessionPath.empty() ? "Unsaved measurements are open." :
+                                                     "The open measurements differ from the saved session.";
+            prompt.append(" Restart into ParamEx v").append(studio.updateVersion)
+                  .append(" anyway? (The update is already installed and will also take effect next time you open ParamEx.)");
+            auto question = wideText(prompt, error);
+            if (!error.empty() || MessageBoxW(hwnd, question.data(), L"ParamEx Update",
+                    MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) != IDOK) return;
+        }
+        auto args = "\"" + exePath + '"';
+        if (!sessionPath.empty()) args.append(" \"").append(sessionPath) += '"';
+        auto command = widePath(args, error);
+        auto executable = widePath(exePath, error);
+        if (!error.empty()) { report(std::move(error)); return; }
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        if (!CreateProcessW(executable.data(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr,
+                            &startup, &process)) {
+            report("Could not start the updated Studio");
+            return;
+        }
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        DestroyWindow(hwnd);
+    }
     void report(Text text) {
         studio.message = std::move(text);
         studio.invalidate();
@@ -84,6 +159,7 @@ struct Desktop {
     }
     void sessionTitle(const Text& path) {
         Text error;
+        sessionPath = absolutePath(path, error);
         studio.sessionName = fileName(path);
         auto title = widePath(studio.sessionName + " · ParamEx", error);
         if (error.empty())
@@ -231,7 +307,8 @@ struct Desktop {
     }
     void act(Action a) {
         if (a == Action::none) return;
-        if (a == Action::cleared) { SetWindowTextW(hwnd,L"ParamEx · Studio"); return; }
+        if (a == Action::checkUpdate) { startUpdate(); return; }
+        if (a == Action::cleared) { sessionPath.clear(); SetWindowTextW(hwnd,L"ParamEx · Studio"); return; }
         if (a == Action::edit) {
             if (!job) edit();
             return;
@@ -249,6 +326,7 @@ struct Desktop {
             report("An operation is in progress");
             return;
         }
+        if (a == Action::restartUpdate) { restart(); return; }
         if (data.session.cohorts.empty()) {
             report("Load measurements first");
             return;
@@ -289,6 +367,12 @@ struct Desktop {
             dpi = GetDpiForWindow(hwnd);
 
             DragAcceptFiles(hwnd, TRUE);
+            return 0;
+        case WM_TIMER:
+            if (wp == updateTimer) startUpdate();
+            return 0;
+        case updateFinished:
+            finishUpdate();
             return 0;
         case WM_PAINT: {
             PAINTSTRUCT ps{};
@@ -384,6 +468,8 @@ struct Desktop {
             complete();
             return 0;
         case WM_CLOSE:
+            KillTimer(hwnd, updateTimer);
+            if (cancelUpdate) SetEvent(cancelUpdate);
             if (job) {
                 closing = true;
                 ShowWindow(hwnd, SW_HIDE);
@@ -443,6 +529,9 @@ int runStudio(Vector<Text> initial, Text& error) {
     }
     ShowWindow(w, SW_SHOWNORMAL);
     UpdateWindow(w);
+    d.exePath = updateExePath();
+    cleanupUpdate(d.exePath);
+    SetTimer(w, updateTimer, 2500, nullptr);
     if (!initial.empty()) d.load(std::move(initial));
     MSG m{};
     BOOL status;

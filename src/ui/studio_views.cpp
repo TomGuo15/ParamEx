@@ -44,6 +44,12 @@ void Studio::Impl::header(Workspace& w) {
     R help{width - 38, 12, 24, 24};
     constexpr float openWidth = 66, saveWidth = 48, exportWidth = 74, gap = 6;
     float bx = help.x - openWidth - saveWidth - exportWidth - 3 * gap;
+    if (!s.updateVersion.empty()) {
+        const float space = bx - track.x - track.w - 2 * gap;
+        const auto title = middle(measure, "Restart · v" + s.updateVersion, space - 16, 12, true);
+        const float pill = measure.advance(title, 12, true) + 16;
+        button({bx - gap - pill, 10, pill, 28}, title, Act::restartUpdate, 0, true);
+    }
     for (auto act : {Act::open, Act::save, Act::exports}) {
         bool exp = act == Act::exports, hasMenu = act != Act::save;
         bool enabled = act == Act::open || !w.results.empty();
@@ -103,6 +109,10 @@ StudioAction Studio::Impl::activate(Workspace& w, const Target& t) {
         return StudioAction::loadFiles;
     case Act::save:
         return StudioAction::save;
+    case Act::checkUpdate:
+        return StudioAction::checkUpdate;
+    case Act::restartUpdate:
+        return StudioAction::restartUpdate;
     case Act::guide:
         s.guideTab = s.mode;
         guideScroll = 0;

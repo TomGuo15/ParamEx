@@ -121,8 +121,10 @@ void test_extraction() {
     Workspace restored;
     px::Vector<px::Text> savedInput={base+"/reviewed.paramex"};
     CHECK(restored.load(savedInput,error));
+    CHECK(restored.matchesSavedSession(savedInput.front()));
     CHECK(restored.device(0)->reviewed && restored.device(0)->overrides.front().reason=="Stable accumulation plateau");
     CHECK(restored.review(0,{"Ci","C-V",0,1,"Check rising edge"},error));
+    CHECK(!restored.matchesSavedSession(savedInput.front()));
     CHECK(restored.results[0].analysis.metrics.front().status=="Err" && !std::isfinite(restored.cohort(0)->geometry.ci));
     restored.reset(0,"Ci","C-V");
     CHECK(restored.results[0].analysis.metrics.front().status=="Auto" && std::abs(restored.cohort(0)->geometry.ci-2)<1e-12);

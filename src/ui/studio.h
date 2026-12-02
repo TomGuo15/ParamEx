@@ -7,7 +7,8 @@ namespace px {
 class Painter;
 class DirectWriteMeasurer;
 struct Workspace;
-enum class StudioAction { none, loadFiles, loadFolder, save, bundle, xlsx, csv, edit, cleared };
+enum class StudioAction { none, loadFiles, loadFolder, save, bundle, xlsx, csv, edit, cleared, checkUpdate, restartUpdate };
+enum class UpdateView { idle, checking, current, failed, notWritable };
 
 struct StudioRect {
     float x = 0, y = 0, w = 0, h = 0;
@@ -24,6 +25,8 @@ struct Studio {
     size_t selected = 0, mode = 0; // Transfer, Output, TLM
     size_t guideTab = 0;
     Text message, sessionName;
+    UpdateView updateState = UpdateView::idle;
+    Text updateVersion; // Installed version awaiting restart, without a leading v.
     StudioRect editRect;
     Text editValue;
     StudioLayout layout;

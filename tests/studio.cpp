@@ -1,4 +1,5 @@
 #include "test.h"
+#include "core/version.h"
 #include "ui/studio.h"
 #include "ui/studio_impl.h"
 #include "ui/workspace.h"
@@ -746,6 +747,37 @@ void checkTextLayout(const Workspace& fixture) {
             }
             view.cancel();
         }
+    view.resize(1024, 680);
+    auto hasText = [&](Str text) {
+        return std::any_of(state.items.begin(), state.items.end(), [&](const auto& mark) {
+            return mark.mark == Mark::text && mark.text == text;
+        });
+    };
+    press(view, w, Act::guide);
+    audit(true);
+    CHECK(hasText(Text("v") + appVersion) && hasText("Check for updates"));
+    CHECK(press(view, w, Act::checkUpdate) == StudioAction::checkUpdate);
+    view.updateState = UpdateView::checking;
+    view.invalidate();
+    audit(true);
+    CHECK(hasText("Checking…") && std::none_of(state.targets.begin(), state.targets.end(),
+          [](const auto& t) { return t.act == Act::checkUpdate; }));
+    view.updateState = UpdateView::current;
+    view.invalidate();
+    audit(true);
+    CHECK(hasText("Up to date") && press(view, w, Act::checkUpdate) == StudioAction::checkUpdate);
+    view.cancel();
+    view.updateVersion = "2.2.0";
+    view.invalidate();
+    audit(false);
+    const auto restart = target(view, w, Act::restartUpdate), tab = target(view, w, Act::workspace, 2);
+    CHECK(hasText("Restart · v2.2.0") && tab.x + tab.w < restart.x);
+    CHECK(restart.x + restart.w < target(view, w, Act::open).x);
+    CHECK(press(view, w, Act::restartUpdate) == StudioAction::restartUpdate);
+    press(view, w, Act::guide);
+    audit(true);
+    CHECK(hasText("Restart to v2.2.0") && separate(target(view, w, Act::restartUpdate), state.guideClose()));
+    CHECK(press(view, w, Act::restartUpdate) == StudioAction::restartUpdate);
     CHECK(passed);
 }
 void draw(Painter& p, float w, float h, void* ctx) {

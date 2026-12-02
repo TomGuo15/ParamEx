@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <string_view>
 void test_core();
+void test_updater();
 void test_session();
 void test_io();
 void test_physics();
@@ -20,6 +21,7 @@ int wmain(int argc,wchar_t** argv) {
     struct Group { const char* name; void (*run)(); };
     Group groups[]={
         {"Core numerics, Unicode, JSON and SHA-256",test_core},
+        {"Release versions, offline verification and executable replacement",test_updater},
         {"Session hierarchy, geometry and review round-trip",test_session},
         {"B1500A, delimited text, DEFLATE ZIP and XLSX ingestion",test_io},
         {"CV, Transfer Lin/Sat/SS, Output, TLM and statistics",test_physics},

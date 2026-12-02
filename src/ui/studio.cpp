@@ -498,7 +498,7 @@ bool Studio::hover(float x, float y) {
     auto crossed = [&](R r) { return r.contains(x, y) != r.contains(u.pointerX, u.pointerY); };
     bool changed = (guideOpen && crossed(u.guideClose())) ||
         std::any_of(u.targets.begin(), u.targets.end(), [&](const Target& t) {
-            return (!guideOpen || t.act == Act::guideTab) && crossed(t.r);
+            return crossed(t.r);
         });
     u.pointerX = x;
     u.pointerY = y;
@@ -516,7 +516,7 @@ StudioAction Studio::down(Workspace& w, float x, float y) {
             guideOpen = false;
         else
             for (const auto& t : u.targets)
-                if (t.act == Act::guideTab && t.r.contains(x, y)) return u.activate(w, t);
+                if (t.r.contains(x, y)) return u.activate(w, t);
         u.dirty = true;
         return StudioAction::none;
     }

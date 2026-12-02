@@ -1,4 +1,4 @@
-# ParamEx 2.0 — Modern Split-Shell Studio Stellar UI/UX Specification
+# ParamEx 2.1 — Modern Split-Shell Studio Stellar UI/UX Specification
 
 This specification governs `src/ui/`, `src/platform/`, and `resources/`. The portable engine (`src/core`, `src/io`, `src/physics`) also serves the headless CLI (`--extract`). The unpacked `dist\ParamEx.exe` MUST stay **< 358,400 bytes (`350 KiB`)**.
 
@@ -56,7 +56,8 @@ This specification governs `src/ui/`, `src/platform/`, and `resources/`. The por
 - **Right (`14 DIP` pad):**
   - **Open ▾** offers **Files or session…** (`Ctrl+O`) and **Folder…** (`Ctrl+Shift+O`). **Save** writes the session as `.paramex`. Save, Export and the sidebar's Clear control dim when the workspace is empty.
   - Primary **`Export`** button with white down-chevron (`28 DIP` height, `6 DIP` radius, `#003CFF` fill, `#FFFFFF` Semibold) opening a clean dropdown menu: **`Export Bundle`** · **`Export Workbook (.xlsx)`** · **`Export Results (.csv)`**. While the menu is open, Escape closes it and workspace navigation and scrolling pause. The bundle includes the workbook, Results/Summary/Diagnostics CSVs and `session.paramex`.
-  - The **`?`** guide button (`24×24 DIP`) follows Export. All four header controls have `6 DIP` gutters, with a `14 DIP` right margin. Dismiss the guide with its close target, `Esc`, or the backdrop.
+  - The **`?`** guide button (`24×24 DIP`) follows Export. Its header shows the running version and lets the user check for updates or restart into an installed release. Dismiss the guide with its close target, `Esc`, or the backdrop.
+  - After WinHTTP downloads a release and BCrypt verifies its SHA-256, a DirectWrite-measured **Restart · vX.Y.Z** button appears immediately left of Open. Header controls retain `6 DIP` gutters and a `14 DIP` right margin. Restart is user-initiated and prompts when the workspace contains unsaved work.
 
 ### B. Left Sidebar (`256 DIP` at `1280` width, scales `240..300 DIP`; `#F3F7F9` fill, `1 DIP` `#DDE7EC` right border)
 1. **Top — `Devices` List (flex height):**
