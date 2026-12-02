@@ -1,84 +1,45 @@
-# ParamEx
+# ParamEx 2.0
 
-ParamEx is a Windows desktop app for characterizing thin-film transistors from
-transfer and transmission-line measurements. Load the raw instrument files,
-check the fits on screen, and export the results as CSV.
+ParamEx is a Windows 10/11 x64 desktop studio and batch extractor for thin-film transistor, contact-resistance and dielectric measurements. The native C++20 executable uses Direct2D, DirectWrite and DirectComposition and needs only Windows inbox DLLs. The unpacked `dist\ParamEx.exe` has a strict **350 KiB** size limit.
 
-- **Transfer** turns gate sweeps into threshold voltage, saturation mobility,
-  subthreshold swing, on/off ratio, and hysteresis, and fits attached output
-  curves for output conductance and Early voltage.
-- **TLM** fits total resistance against channel length and reports contact
-  resistance at a selected gate voltage and across the whole sweep.
+## From instrument export to results
 
-Failed files and weak fits stay visible with an explanation. Nothing is dropped
-silently.
+1. Run `dist\ParamEx.exe`. Drop files or a measurement folder onto the window, or use **Open ▾** (**Ctrl+O** for files or a `.paramex` session, **Ctrl+Shift+O** for a folder). ParamEx reads Keysight B1500A EasyEXPERT CSV, ordinary CSV/TSV and Excel workbooks, including paired Setup/List sheets.
+2. Choose **Transfer**, **Output** or **TLM**. Select a device or group in the sidebar and edit its **Parameters**. Plots and results switch together. Drag a plot handle or click a range endpoint, then enter a reason to save a reviewed window.
+3. Compare measurements in the results grid and its pinned **Overall** row. **Ctrl+S** saves the session, including source fingerprints, geometry and reviews. **Ctrl+E** exports `results.xlsx`, `Results.csv`, `Summary.csv`, `Diagnostics.csv` and `session.paramex` together. To export only the workbook or the Results CSV, use **Export ▾**.
 
-## Download
 
-Get `ParamEx-vX.Y.Z-windows-x64.exe` from the
-[latest release](https://github.com/TomGuo15/ParamEx/releases/latest) and run
-it. It is a single portable executable. The binary is not code-signed, so
-Windows may show a SmartScreen prompt on first launch; the release page lists
-the SHA-256 digest of each asset.
+### Characterization
 
-## Quick start
+- **C–f / C–V** extracts specific gate capacitance from a quasi-static C–f frequency sweep (at $f_{\mathrm{ref}}$ or a reviewed plateau window) or a C–V accumulation plateau. A measured capacitance can supply the cohort's mobility calculation.
+- **Transfer** separates forward and reverse sweeps, checks the drain-bias regime and fits threshold voltage, linear or saturation mobility, and leakage-qualified subthreshold swing.
+- **Output** groups drain sweeps by gate bias and fits low- and high-field conductance.
+- **TLM** fits width-normalized resistance against channel length at common gate biases to obtain sheet resistance, contact resistance and transfer length.
 
-1. Pick **Transfer** or **TLM** in the top bar.
-2. **Transfer**: use **Load Transfer** for files or **Load Folder** for a
-   directory. Set `W`, `L`, and `C_ox`, then read the results table or drag
-   the fit window on the selected curve. **Load Output** attaches I_D–V_D
-   files to their transfer file by name.
-3. **TLM**: use **Load Folder** on a `root/group/<length_um>/*.xlsx` tree.
-   Enter **Fallback V_D** first if the workbooks carry no `Setup(*)` sheet.
-4. **Export CSV** (Transfer) or **Export TLM CSV** / **Export Sweep CSV**
-   (TLM) opens a save dialog for the files listed below.
+The House Standard v2 workbook and CSV tables contain full-precision numeric results, fit windows, review reasons and diagnostics. The summary averages repeated measurements per device first. For each metric, `n` counts devices with a usable value and `n_rejected` counts devices whose reported values were all unusable.
 
-The **?** button opens the in-app Technical guide with the exact input
-contract and the equations behind every number.
+### Keyboard
 
-## Input files
+Open **?** for workspace-specific input contracts, LaTeX extraction equations and shortcuts. **1–3** select Transfer, Output and TLM, respectively. **J/K** or **↓/↑** step through devices. **F/B** select the forward or reverse transfer branch.
 
-| Workspace | Formats | Required columns |
-|---|---|---|
-| Transfer | `.csv`, `.tsv`, `.txt`, `.xls`, `.xlsx` | gate voltage (`Vg`, `Vgs`, `Gate`, `Gate Voltage`), drain current (`Id`, `Ids`, `Drain`, `Drain Current`) |
-| Output curves | same as Transfer | the Transfer columns plus drain voltage (`Vd`, `Vds`, `Drain`, `Drain Voltage`) |
-| TLM | `.xlsx` | a `List(*)` sheet with `vg`, `abs_id`, `abs_is`; an optional `Setup(*)` sheet with the drain bias |
+## Batch extraction
 
-Headers are case-insensitive and may carry units.
+From Command Prompt, use `start /wait` to collect the desktop executable's exit code. Pass one or more files, a folder, or a saved session.
 
-## Output files
-
-| File | Contents |
-|---|---|
-| `paramex_report.csv` | Transfer results, forward and backward sections |
-| `paramex_output_report.csv` | Output-curve fits per family and per gate line |
-| `paramex_tlm_result.csv` | TLM fit at the selected gate voltage |
-| `paramex_tlm_sweep.csv` | TLM fit at every measured gate voltage |
-
-## Documentation
-
-- [Technical guide](docs/technical-guide.md): input contracts, fit
-  mathematics, validation rules, and CSV columns.
-- [Architecture](docs/architecture.md): crate layout, ownership rules, and the
-  testing strategy.
-- [Contributing](CONTRIBUTING.md): toolchain, checks, snapshots, and
-  conventions.
-- [Release](docs/release.md): how a version is cut and published.
-- [Changelog](CHANGELOG.md).
-
-## Building from source
-
-```powershell
-cargo run -p paramex-gui
+```bat
+start /wait "" dist\ParamEx.exe --extract "data\run 01" --out "results\run 01"
+echo %ERRORLEVEL%
 ```
 
-Requires Rust 1.87 or newer on Windows. `cargo test --workspace` runs the
-full suite, including headless GUI snapshots.
+Exit code **0** means extraction completed cleanly. **2** means the bundle was written with diagnostics or failed fits. Inspect `Results.csv` and `Diagnostics.csv` for details. **1** indicates a usage, loading or export failure.
 
-## License
+## Build and verify
 
-MIT. See [LICENSE](LICENSE).
+Run from the repository root with the x64 MSVC toolchain and Windows SDK selected by `build\toolchain.ps1`.
 
-## Acknowledgments
+```powershell
+powershell -ExecutionPolicy Bypass -File build\build-cpp.ps1
+powershell -ExecutionPolicy Bypass -File build\build-cpp.ps1 -RenderPreviews obj\previews
+```
 
-Development used the Cursor and OpenAI Codex coding assistants.
+Both commands compile with `/W4 /WX`, run the native tests, check PE imports and enforce the unpacked executable limit of 350 KiB. The second also writes eight deterministic Studio previews at 192 DPI covering Transfer, Output, TLM, compact C–f/Transfer layouts, and the three Technical Guide pages.
