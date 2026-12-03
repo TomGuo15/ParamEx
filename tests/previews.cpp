@@ -1,4 +1,5 @@
 #include "studio_fixture.h"
+#include "platform/files.h"
 #include "platform/surface.h"
 
 using namespace px;
@@ -41,7 +42,10 @@ void render_previews(const std::filesystem::path& dir) {
     w = std::move(data.work);
     view.sessionName = "Lot 07.paramex";
     pair("transfer");
+    render("compact-transfer-hidpi", 1024, 680, 192);
+    render("transfer-96dpi", 1280, 800, 96);
     render("wide-transfer", 1920, 1080, 96);
+    render("wide-transfer-hidpi", 1920, 1080, 192);
     press(view, w, exports);
     pair("export");
     view.cancel();
@@ -93,4 +97,35 @@ void render_previews(const std::filesystem::path& dir) {
     pair("cv");
     press(view, w, source);
     pair("cv-collapsed");
+
+    Session session;
+    auto& lot = session.cohorts.emplace_back();
+    lot.name = "測定ロット · 유전체";
+    lot.geometry.widthUm = 100;
+    lot.geometry.lengthUm = 10;
+    lot.geometry.ci = 40;
+    auto& substrate = lot.substrates.emplace_back();
+    substrate.name = "基板 Δ";
+    auto& sample = substrate.devices.emplace_back();
+    sample.name = "試料α · longitudinal device 測定位置１２３４５６７８９";
+    sample.files.push_back({"測定.csv", {}, "Transfer", {}});
+    Text csv = "SetupTitle,Linear transfer\nMeasurement.Bias,VDS,0.1\nDataName,VG [V],ID [A]\n";
+    for (int i = 0; i <= 40; ++i) {
+        const double vg = .25 * i;
+        csv += "DataValue," + number(vg) + ',' + number(vg >= 2.25 ? 2e-6 * (vg - 2.05) : 1e-10) + '\n';
+    }
+    Text error;
+    CHECK(writeBytes(pathText(data.dir) + "/測定.csv", csv, error));
+    view.sessionName = "測定 · 実験ロット１２３４５６７８９.paramex";
+    const auto path = pathText(data.dir) + '/' + view.sessionName;
+    const auto bytes = writeSession(session, error);
+    CHECK(error.empty() && writeBytes(path, bytes, error) && w.load({&path, 1}, error));
+    view.selected = 0;
+    view.invalidate();
+    CHECK(ui::findMetric(w.results.front(), "gm_max", "Forward"));
+    pair("linear-unicode");
+    CHECK(press(view, w, bound, 1) == StudioAction::edit);
+    CHECK(view.commit(w, "8.75", error) && view.editingReason());
+    CHECK(std::isfinite(StudioTestAccess::layout(view, w).preview.value));
+    pair("linear-unicode-edit");
 }

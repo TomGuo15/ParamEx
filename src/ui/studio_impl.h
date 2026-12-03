@@ -172,6 +172,7 @@ struct Studio::Impl {
     ui::Act menu = ui::Act::none;
     ui::Field field = ui::Field::none;
     int dragging = -1;
+    float dragStartX = 0;
     bool upper = false, scrubbing = false, dragMoved = false;
     Override draft;
     Metric preview;

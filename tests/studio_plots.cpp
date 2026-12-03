@@ -35,6 +35,22 @@ void checkPlotCases() {
     scene.items.clear();
     scene.chart(r, rect, Plot::log, "Forward");
     CHECK(hasText("|I_{D}|") && !hasText("|I_{G}|"));
+    for (auto& curve : r.analysis.curves) curve.branch = "Reverse";
+    for (auto& metric : r.analysis.metrics)
+        if (metric.branch == "Forward") metric.branch = "Reverse";
+    scene.items.clear();
+    scene.chart(r, rect, Plot::log, "Reverse");
+    const auto trace = std::find_if(scene.items.begin(), scene.items.end(), [](const auto& item) {
+        return item.mark == Mark::trace;
+    });
+    CHECK(trace != scene.items.end() && trace->color == Studio::Impl::colors[deep]);
+    const auto legend = std::find_if(scene.items.begin(), scene.items.end(), [](const auto& item) {
+        return item.mark == Mark::text && item.text == "|I_{D}|";
+    });
+    CHECK(legend != scene.items.end() && std::any_of(scene.items.begin(), scene.items.end(), [&](const auto& item) {
+        return item.mark == Mark::line && item.color == trace->color &&
+               std::abs(item.r.w - (legend->r.x - 3)) < .01f && item.r.y == legend->r.y + 8;
+    }));
 
     Sweep cv;
     cv.columns = {{Role::VD, "VD", {.001234, 1., 2.}}, {Role::C, "C", {1e-10, 1e-10, 1e-10}}};
@@ -182,6 +198,21 @@ void checkCapacitance(Workspace w) {
     CHECK(ci().xMin == 500 && ci().xMax == 1000);
     press(view, w, Act::reset);
     float y = marker.y + marker.h / 2;
+    // Accepting an unchanged bound must simply close the edit, including a one-point C-f marker.
+    for (double reference : {1000., 2500.}) {
+        CHECK(w.setReferenceHz(reference, error));
+        view.invalidate();
+        const double lower = ci().xMin, upper = ci().xMax;
+        for (bool high : {false, true}) {
+            if (!high && lower == upper) continue;
+            CHECK(press(view, w, Act::bound, high ? 1 : 0) == StudioAction::edit);
+            const auto original = view.editValue;
+            CHECK(view.commit(w, original, error) && !view.editingReason());
+            CHECK(ci().xMin == lower && ci().xMax == upper && ci().status != "Reviewed");
+        }
+    }
+    CHECK(w.setReferenceHz(1000, error));
+    view.invalidate();
     view.down(w, x3, y);
     view.move(w, x4, y);
     CHECK(view.up(w, x4, y) == StudioAction::edit && view.commit(w, "Verify dispersion", error));
@@ -219,6 +250,38 @@ void checkCapacitance(Workspace w) {
     StudioTestAccess::layout(view, w);
     CHECK(has("C–V", view.layout.rail) && has("C–V", view.layout.inspector) && has("Use C–V for lot", view.layout.stage));
     CHECK(has("Capacitance plateau", view.layout.stage) && has("V_{GS} (V)", view.layout.stage));
+    // Free-form reviewed bounds need not coincide with measured sample voltages.
+    // Clicking anywhere inside the handle's hit slop must not snap or start a review.
+    CHECK(w.review(view.selected, {"Ci", "C-V", -1.75, .25, "積算範囲 · plateau"}, error));
+    view.invalidate();
+    for (float width : {1024.f, 1280.f, 1920.f}) {
+        view.resize(width, 680);
+        StudioTestAccess::layout(view, w);
+        for (bool high : {false, true}) {
+            const auto handle = view.handle("Ci", high);
+            CHECK(handle.w > 0);
+            for (float offset : {-4.f, 0.f, 4.f}) {
+                const float x = handle.x + handle.w / 2 + offset, py = handle.y + handle.h / 2;
+                CHECK(view.down(w, x, py) == StudioAction::none);
+                view.move(w, x, py + 5); // Vertical motion alone cannot change a horizontal fit bound.
+                view.hover(-1, -1); // A leave event must not change the drag origin.
+                CHECK(view.up(w, x, py + 5) == StudioAction::none && !view.editingReason());
+            }
+            const float x = handle.x + handle.w / 2, py = handle.y + handle.h / 2;
+            view.down(w, x, py);
+            view.move(w, x - 20, py);
+            if (high) view.cancel();
+            else view.resize(width, 800);
+            CHECK(view.up(w, x - 20, py) == StudioAction::none && !view.editingReason());
+            view.resize(width, 680);
+            StudioTestAccess::layout(view, w);
+        }
+    }
+    const auto* reviewedBias = findMetric(w.results[view.selected], "Ci", "C-V");
+    CHECK(reviewedBias && reviewedBias->xMin == -1.75 && reviewedBias->xMax == .25 &&
+          reviewedBias->reason.ends_with("(review: 積算範囲 · plateau)"));
+    w.reset(view.selected, "Ci", "C-V");
+    view.invalidate();
     CHECK(std::none_of(scene.targets.begin(), scene.targets.end(), [](const Target& t) {
         return t.act == Act::edit && t.index == size_t(Field::referenceHz);
     }));

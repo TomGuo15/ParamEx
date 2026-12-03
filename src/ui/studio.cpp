@@ -556,6 +556,7 @@ StudioAction Studio::down(Workspace& w, float x, float y) {
     }
     if (chosen >= 0 && !readOnly) {
         u.dragging = chosen;
+        u.dragStartX = x;
         u.upper = high;
         u.dragMoved = false;
         return StudioAction::none;
@@ -575,7 +576,8 @@ StudioAction Studio::move(Workspace& w, float x, float) {
         }
         return StudioAction::none;
     }
-    if (u.dragging < 0 || static_cast<size_t>(u.dragging) >= u.bands.size()) return StudioAction::none;
+    if (u.dragging < 0 || static_cast<size_t>(u.dragging) >= u.bands.size() ||
+        (!u.dragMoved && x == u.dragStartX)) return StudioAction::none;
     auto& b = u.bands[static_cast<size_t>(u.dragging)];
     auto track = b.frame;
     double v = std::lerp(b.lo, b.hi, std::clamp(static_cast<double>((x - track.x) / track.w), 0., 1.));
