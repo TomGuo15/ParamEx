@@ -161,16 +161,23 @@ Metric subthreshold(std::span<const Point> amps, std::span<const Point> leakage,
             floor = .5 + std::min((logs[(n-1)/2] + logs[n/2])/2, std::log10(.05 * on));
         }
     }
+    bool leakageLimited = false, enoughQualified = false;
     for (bool anchorVt : {std::isfinite(vt), false}) {
         Vector<Point> masked(eligible);
-        size_t kept = 0;
+        size_t kept = 0, beforeLeakage = 0;
         for (size_t i = 0; i < masked.size(); ++i) {
             auto& p = masked[i];
-            const bool valid = std::isfinite(p.y) && polarity * (p.x - amps[off].x) >= 0 && clearsFloor(i) &&
+            const bool candidate = std::isfinite(p.y) && polarity * (p.x - amps[off].x) >= 0 &&
                                p.y >= floor && (anchorVt ? polarity * (vt - p.x) >= 0 : amps[i].y <= .1 * on);
-            if (valid) ++kept; else p.y = noMetric;
+            if (candidate) ++beforeLeakage;
+            if (candidate && clearsFloor(i)) ++kept; else p.y = noMetric;
         }
-        if (kept < 4) continue;
+        if (kept < 4) {
+            leakageLimited |= !leakage.empty() && beforeLeakage >= 4;
+            if (!anchorVt) break;
+            continue;
+        }
+        enoughQualified = true;
         double bestSpan = 0;
         for (auto [decades, r2] : {std::pair{1., .99}, {.5, .98}, {.3, .90}}) {
             auto consider = [&](std::span<const Point> pts) {
@@ -205,6 +212,7 @@ Metric subthreshold(std::span<const Point> amps, std::span<const Point> leakage,
         }
         if (!anchorVt) break;
     }
+    if (leakageLimited && !enoughQualified) ss.reason = "Insufficient leakage-qualified subthreshold points.";
     return ss;
 }
 

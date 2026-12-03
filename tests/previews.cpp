@@ -7,7 +7,7 @@ using namespace px::test;
 namespace {
 struct Frame {
     Studio view;
-    Workspace& work;
+    Workspace work;
 };
 
 void draw(Painter& p, float w, float h, void* ctx) {
@@ -18,38 +18,79 @@ void draw(Painter& p, float w, float h, void* ctx) {
 } // namespace
 
 void render_previews(const std::filesystem::path& dir) {
+    using enum ui::Act;
     fs::create_directories(dir);
     Fixture data(true);
-    Frame f{{}, data.work};
+    Frame f;
     auto& view = f.view;
     auto& w = f.work;
-    view.resize(1280, 800);
-    auto save = [&](const char* name, unsigned width = 1280, unsigned height = 800) {
+    auto render = [&](Text name, unsigned width, unsigned height, unsigned dpi) {
         view.hover(-1, -1);
-        px::Text error;
-        CHECK(writePreviewPng(pathText(dir / name), width, height, 192, draw, &f, error));
+        view.invalidate();
+        Text error;
+        CHECK(writePreviewPng(pathText(dir / ("stellar-" + name + ".png")), width, height, dpi, draw, &f, error));
     };
+    auto pair = [&](Text name) {
+        render("compact-" + name, 1024, 680, 96);
+        render(name, 1280, 800, 192);
+    };
+    pair("welcome");
+    press(view, w, open);
+    pair("open");
+    view.cancel();
+    w = std::move(data.work);
     view.sessionName = "Lot 07.paramex";
-    save("stellar-transfer.png");
+    pair("transfer");
+    render("wide-transfer", 1920, 1080, 96);
+    press(view, w, exports);
+    pair("export");
+    view.cancel();
+    press(view, w, branch, 1);
+    pair("reverse");
+    press(view, w, branch, 2);
+    pair("both");
+    view.key(w, 'J', false);
+    press(view, w, reason);
+    pair("review");
+    view.cancel();
+    view.key(w, 'J', false);
+    pair("warning");
+    view.key(w, 'J', false);
+    pair("corrupt");
     view.key(w, '2', false);
     CHECK(view.mode == 1 && w.results[view.selected].family == "Output");
-    save("stellar-output.png");
-
+    pair("output");
     view.key(w, '3', false);
-    CHECK(view.tlm && view.mode == 2);
-    CHECK(w.results[view.selected].family == "TLM" && w.results[view.selected].source.empty());
-    save("stellar-tlm.png");
+    CHECK(view.tlm && w.results[view.selected].source.empty());
+    pair("tlm");
+    press(view, w, sweep, 1);
+    view.wheel(w, view.layout.drawer.x + 20, view.layout.drawer.y + 70, -10);
+    pair("tlm-sweep");
     view.key(w, '1', false);
-    click(view, w, 1256, 27);
-    CHECK(!view.tlm && view.guideOpen);
-    save("stellar-guide.png");
-    view.key(w,'2',false);
-    save("stellar-guide-output.png");
-    view.key(w,'3',false);
-    save("stellar-guide-tlm.png",1024,680);
+    press(view, w, guide);
+    view.updateState = UpdateView::checking;
+    pair("guide");
+    view.key(w, '2', false);
+    view.updateState = UpdateView::current;
+    pair("guide-output");
+    view.key(w, '3', false);
+    view.updateState = UpdateView::notWritable;
+    pair("guide-tlm");
+    view.updateState = UpdateView::failed;
+    pair("update-failed");
+    view.updateVersion = "2.1.4";
+    pair("update-ready");
     view.cancel();
-    save("stellar-compact-transfer.png",1024,680);
-    press(view,w,ui::Act::member,2);
-    press(view,w,ui::Act::source);
-    save("stellar-compact-cv.png",1024,680);
+    view.updateVersion.clear();
+    press(view, w, member, 2);
+    pair("cf");
+    press(view, w, source);
+    pair("cf-stack");
+    // Inspect a bias sweep in the same device layout as the frequency sweep.
+    Sweep bias;
+    bias.columns = {{Role::VG,"VG",{-2,-1,0,1,2}}, {Role::C,"C",{9.9e-11,9.8e-11,9.7e-11,6e-11,4e-11}}};
+    w.results[view.selected].analysis = dielectric(bias, w.cohort(view.selected)->geometry);
+    pair("cv");
+    press(view, w, source);
+    pair("cv-collapsed");
 }

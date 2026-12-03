@@ -281,6 +281,10 @@ void Studio::Impl::badge(R r, State state, Str title) {
         title = pill.name;
     else
         desired = measure.layout(title, 10, true).advance + 10;
+    if (desired > r.w && title.starts_with("Reviewed · ")) {
+        title = "Reviewed";
+        desired = float(pills[static_cast<int>(State::reviewed)].width);
+    }
     r.w = std::min(r.w, desired);
     box(r, pill.fill, 4);
     R text = insetRect(r, {4, 2, 3, 0});
@@ -599,6 +603,7 @@ StudioAction Studio::move(Workspace& w, float x, float) {
         u.preview = w.previewFit(selected, u.draft);
         u.previewLabel = quality(u.preview.r2);
         u.dragMoved = true;
+        if (b.logFrequency && previous == (u.upper ? b.left : b.right)) u.touch();
         for (const auto& item : u.items)
             if (item.mark == Mark::boundText && item.flags == 2 * u.dragging + int(u.upper) &&
                 u.measure.layout(boundValue(u.upper ? b.right : b.left) + item.text, item.size, false).advance > item.r.w)
@@ -673,13 +678,12 @@ StudioAction Studio::key(Workspace& w, unsigned vk, bool ctrl, bool shift) {
         u.scrollSelection();
     }
     if ((vk == 'F' || vk == 'B') && selected < w.results.size() && w.results[selected].family == "Transfer") {
-        for (size_t i = 0; i < u.branches.size(); ++i)
-            if (u.branches[i].starts_with(vk == 'F' ? "Forward" : "Reverse")) {
-                u.both = false;
-                u.branchIndex = i;
-                u.dirty = true;
-                break;
-            }
+        size_t i = (u.branchIndex / 2) * 2 + (vk == 'B');
+        if (i < u.branches.size()) {
+            u.both = false;
+            u.branchIndex = i;
+            u.dirty = true;
+        }
     }
     return StudioAction::none;
 }

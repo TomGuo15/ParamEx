@@ -33,6 +33,7 @@ void Studio::Impl::stage(Workspace& w) {
     float x = body.x, y = r.y + 8;
     bool tr = res.family == "Transfer", out = res.family == "Output";
     Str br = branches.empty() ? Str{} : branches[tr ? branchIndex : gate];
+    if (tr && branches.empty()) return;
     if (tr || s.tlm) {
         float step = tr ? 55.f : 84.f;
         size_t n = tr ? 3 : 2;

@@ -51,4 +51,4 @@ powershell -ExecutionPolicy Bypass -File build\build-cpp.ps1
 powershell -ExecutionPolicy Bypass -File build\build-cpp.ps1 -RenderPreviews obj\previews
 ```
 
-Both commands compile with `/W4 /WX`, run the native tests, verify Windows inbox PE imports and the linked Explorer icon, and report the unpacked executable size. The second also writes eight deterministic Studio previews at 192 DPI covering Transfer, Output, TLM, compact C–f/Transfer layouts, and the three Technical Guide pages.
+Both commands compile with `/W4 /WX`, run the native tests, verify Windows inbox PE imports and the linked Explorer icon, and report the unpacked executable size. The second also writes deterministic Studio previews at 96 and 192 DPI covering the plot families, compact layouts, menus, review and diagnostic states, and the Technical Guide.

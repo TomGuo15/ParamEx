@@ -47,6 +47,10 @@ void test_io() {
     packed[payload] ^= 1;
     CHECK(readZip(packed,error).empty() && error.find("CRC")!=error.npos);
 
+    const auto quotedTitle = readMeasurement("sweep.txt",
+        "SetupTitle\t\"sample,,,,,,,,,,,,,,,,,,,\"\nDataName\tVG\tID\nDataValue\t0\t1e-9\n",error);
+    CHECK(error.empty() && quotedTitle.size() == 1 && quotedTitle[0].get(Role::ID)->front() == 1e-9);
+
     const auto blocks = readMeasurement("cohort/L50/dev.csv",
         "\xef\xbb\xbfSetupTitle,\"run, \"\"one\"\"\"\r\n"
         "SetupParameters,Measurement.Bias.Source,0.25,0,0\n"
@@ -120,6 +124,9 @@ void test_io() {
         {"Broken",{{"Vg","gatev","Id"},{1.,2.,3.}}}
     };
     CHECK(writeWorkbook({{"X",{{missing}}}},error).empty() && error == "non-finite number");
+    CHECK(writeWorkbook({{"Cell text",{{Text("caf\xe9")}}}},error).empty() && error == "invalid Unicode sequence");
+    CHECK(readMeasurement("latin.csv","SetupTitle,caf\xe9\nDataName,VG,ID\nDataValue,1,2\n",error).empty() &&
+          error == "invalid Unicode sequence");
     auto xlsx = writeWorkbook(book,error);
     auto roundTrip = readWorkbook(xlsx,error);
     CHECK(roundTrip.at(0).rows == book[0].rows && roundTrip.at(2).name == "Another & run");

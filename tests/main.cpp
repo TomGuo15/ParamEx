@@ -15,7 +15,7 @@ void checkExplorerIcon(const wchar_t* executable);
 int wmain(int argc,wchar_t** argv) {
     if (argc==3 && std::wstring_view(argv[1])==L"--render-previews") {
         render_previews(argv[2]);
-        std::puts("PASS 8 Studio previews at 192 DPI");
+        std::puts("PASS Studio previews at 96 and 192 DPI");
         return 0;
     }
     if (argc==3 && std::wstring_view(argv[1])==L"--check-explorer-icon") {

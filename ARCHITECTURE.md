@@ -85,4 +85,4 @@ flowchart TD
 - **Keyboard-First Controls:** `J`/`K` or `Up`/`Down` step devices, `1`/`2`/`3` switch canvas mode (or Technical Guide tab), `F`/`B` switch sweep branch, `Ctrl+O` open files/session, `Ctrl+Shift+O` open folder, `Ctrl+S` save `.paramex`, `Ctrl+E` export bundle.
 - **Headless CLI & Test/Preview Modes:**
   - `ParamEx.exe --extract <input...> --out <dir>` writes the same numeric workbook, CSV tables and session as Studio's Export Bundle.
-  - `ParamExTests.exe --render-previews <dir>` renders eight deterministic 192 DPI Studio snapshots covering Transfer, Output, TLM, compact layouts, and all Technical Guide LaTeX pages.
+  - `ParamExTests.exe --render-previews <dir>` renders deterministic 96 and 192 DPI Studio snapshots covering Transfer, Output, TLM, C–V/C–f, compact layouts, and all Technical Guide LaTeX pages.

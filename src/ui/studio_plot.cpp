@@ -91,7 +91,10 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, const Ge
         xr.add(0);
         if (m) yr[0].add(m->intercept);
     }
-    if (m && m->key == "VT" && std::isfinite(m->value)) yr[0].add(0);
+    if (m && m->key == "VT" && std::isfinite(m->value)) {
+        xr.add(m->value);
+        yr[0].add(0);
+    }
     if (frequency && !std::isfinite(xr.lo)) {
         label({r.x, r.y + 32, r.w, 22}, "No positive measured frequencies.", {12, muted});
         return;
@@ -113,6 +116,15 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, const Ge
         left = draft.xMin;
         right = draft.xMax;
     }
+    // Include the same extrapolated endpoints that the fit renderer draws.
+    const Metric* fit = editing ? &preview : m;
+    if (fit && !cv && std::isfinite(fit->value)) {
+        auto include = [&](double v) { yr[0].add((fit->slope * (out ? std::abs(v) : v) + fit->intercept) * mult); };
+        include(xr.lo);
+        include(xr.hi);
+        if (out && xr.lo < 0 && xr.hi > 0) include(0);
+    }
+    const bool marker = frequency && left == right;
     const char* unit = frequency ? " Hz" : " V";
     const auto boundWidth = [&](double v, bool upperBound) {
         return measure.layout(boundValue(v) + (upperBound ? unit : ""), 11, false).advance + 4;
@@ -121,9 +133,9 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, const Ge
     float lowerW = 0, upperW = 0, arrowW = 0, qualityW = 0;
     float headerRight = r.x + r.w, legendY = r.y, legendX = r.x + titleW + 11;
     if (m && !length) {
-        lowerW = boundWidth(left, false);
+        lowerW = marker ? 0 : boundWidth(left, false);
         upperW = boundWidth(right, true);
-        arrowW = measure.layout(" → ", 11, false).advance;
+        arrowW = marker ? 0 : measure.layout(" → ", 11, false).advance;
         if (!cv)
             qualityW = std::max(measure.advance("R² 0.9999", 10),
                                 measure.advance(quality(editing ? preview.r2 : m->r2), 10)) + 9;
@@ -167,13 +179,13 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, const Ge
         for (size_t j = first; j < std::min(first + pageSize, branches.size()); ++j)
             legend(branchName(branches[j]), spectrum[j % std::size(spectrum)], false, j);
     } else if (log || kind == Plot::threshold || kind == Plot::linear) {
-        legend(kind == Plot::threshold ? "√|I_{D}|" : "|I_{D}|", accent, false);
+        legend(kind == Plot::threshold ? "√|I_{D}|" : "|I_{D}|", branch.starts_with("Reverse") ? deep : accent, false);
         if (kind == Plot::linear && hasOther) legend("g_{m}", green, false);
         if (log && hasOther) legend("|I_{G}|", gray, true);
         if (!log) legend("Fit", red, true);
     }
     const float unitY = legendY + 25;
-    R frame{r.x + 48, unitY + 19, r.w - 48 - (secondary ? 55 : 10), r.y + r.h - 38 - (unitY + 19)};
+    R frame{r.x + 48, unitY + 19, r.w - 48 - (secondary ? 55 : 10), r.y + r.h - 46 - (unitY + 19)};
     auto x = [&](double v) { return frame.x + float(xr.f(v)) * frame.w; };
     auto y = [&](double v, int axis) { return frame.y + frame.h - float(yr[axis].f(v)) * frame.h; };
     for (int axis = 0; axis <= (secondary ? 1 : 0); ++axis) {
@@ -191,7 +203,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, const Ge
             if (log) t = "10^{" + t + "}";
             float tickW = std::max(52.f, measure.advance(t, 10.5f) + 2);
             label({axis ? frame.x + frame.w + 3 : frame.x - 4 - tickW, py - 7, tickW, 17}, t,
-                  {10.5f, muted, false, axis ? 0 : 2});
+                  {10.5f, secondary ? (axis ? green : accent) : muted, false, axis ? 0 : 2});
         }
     }
     double dx = frequency ? std::max(1., std::ceil((xr.hi - xr.lo) / 8)) : step(xr, 5);
@@ -204,7 +216,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, const Ge
         float tw = measure.advance(t, 10.5f) + 2;
         float tx = std::clamp(x(v) - tw / 2, r.x, r.x + r.w - tw);
         if (tx >= lastLabelEnd) {
-            label({tx, frame.y + frame.h + 2, tw, 17}, t, {10.5f, muted, false, 1});
+            label({tx, frame.y + frame.h + 11, tw, 17}, t, {10.5f, muted, false, 1});
             lastLabelEnd = tx + tw + 3;
         }
     }
@@ -212,7 +224,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, const Ge
     if (secondary)
         label({r.x, unitY, r.w, 18}, kind == Plot::linear ? "g_{m} (µS)" : "µ_{0} (cm²/V·s)",
               {10.5f, green, false, 2});
-    label({frame.x, frame.y + frame.h + 19, frame.w, 18},
+    label({frame.x, frame.y + frame.h + 28, frame.w, 18},
           length                                 ? "L (µm)"
           : out || measured->key == "TlmDrainId" || measured->key == "CVd" ? "V_{DS} (V)"
           : frequency                            ? "f (Hz)"
@@ -243,12 +255,12 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, const Ge
         std::ranges::sort(b.samples);
         add(Mark::window, frame, std::isfinite(m->xMin) || field == Field::reason ? colors[accentBg] : 0, 0, idx);
         plate(chip, mat, edge, 6);
-        for (int side = 0; side < 2; ++side) {
+        for (int side = marker ? 1 : 0; side < 2; ++side) {
             R bound{chip.x + 4 + (side ? lowerW + arrowW : 0), chip.y + 3, side ? upperW : lowerW, 19};
             add(Mark::boundText, bound, colors[shade], 11, idx * 2 + side, side ? unit : "");
             hit(bound, Act::bound, idx * 2 + side);
         }
-        label({chip.x + 4 + lowerW, chip.y + 3, arrowW, 18}, "→", {11, shade, false, 1});
+        if (!marker) label({chip.x + 4 + lowerW, chip.y + 3, arrowW, 18}, "→", {11, shade, false, 1});
         if (!cv) {
             float separator = chip.x + chip.w - qualityW - 3;
             line(separator, chip.y + 4, separator, chip.y + 20, edge);

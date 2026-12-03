@@ -39,7 +39,7 @@ int wmain(int argc, wchar_t** argv) {
         std::fprintf(stderr, "ParamEx: %s\n", error.c_str());
     else {
         px::Text conversion;
-        auto message = px::widePath(error, conversion);
+        auto message = px::wideText(error, conversion);
         MessageBoxW(nullptr, conversion.empty() ? message.data() : L"Invalid diagnostic text", L"ParamEx",
                     MB_OK | MB_ICONERROR);
     }

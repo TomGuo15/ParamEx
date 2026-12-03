@@ -206,6 +206,7 @@ Grid worksheet(View xml, const Vector<Text>& strings,Text& error) {
 }
 
 Text escape(View s,Text& error) {
+    if (!validUtf8(s)) { error = invalidUnicode; return {}; }
     Text out;
     for (char c : s) {
         switch (c) {
@@ -242,6 +243,7 @@ Vector<Sheet> readWorkbook(std::string_view bytes,Text& error) {
     auto part = [&](const Text& path) -> View {
         auto it = files.find(path);
         if (it == files.end()) { if (error.empty()) error = "Missing XLSX part: " + path; return {}; }
+        if (!validUtf8(it->second)) { error = invalidUnicode; return {}; }
         return it->second;
     };
     Vector<Text> shared;

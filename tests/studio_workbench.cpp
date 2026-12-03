@@ -275,6 +275,11 @@ void checkWorkbench(Workspace& w) {
                         }
                     }
                     if (tab == 0 && &state == &w) {
+                        // All seven summary columns retain their spread, even when it needs a second line.
+                        CHECK(std::count_if(workbench.items.begin(), workbench.items.end(), [&](const auto& m) {
+                            return m.mark == ui::Mark::text && m.r.y >= drawer.y + drawer.h - 34 &&
+                                   (m.text.starts_with(" ± ") || m.text.starts_with(" ×"));
+                        }) == 7);
                         const auto branch = [&](size_t i) {
                             auto button = std::find_if(workbench.targets.begin(), workbench.targets.end(),
                                                        [&](auto& t) { return t.act == ui::Act::branch && t.index == i; });

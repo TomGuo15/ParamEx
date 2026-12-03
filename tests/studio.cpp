@@ -19,7 +19,8 @@ void test_studio() {
             CHECK(w.device(size_t(&r - w.results.data()))->reviewed == (r.device == "TFT A02"));
         } else if (r.device == "TFT A03") {
             CHECK(std::any_of(r.analysis.metrics.begin(), r.analysis.metrics.end(), [](const Metric& m) {
-                return m.key == "SS" && m.status == "Err" && !std::isfinite(m.value);
+                return m.key == "SS" && m.status == "Err" && !std::isfinite(m.value) &&
+                           m.reason.starts_with("Insufficient leakage-qualified");
             }));
         } else if (r.device == "TFT A04") {
             CHECK(r.analysis.metrics.empty() && !r.analysis.diagnostics.empty());

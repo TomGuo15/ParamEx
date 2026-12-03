@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include "core/utf.h"
 #include "platform/dialogs.h"
 #include "platform/files.h"
 #include "platform/surface.h"
@@ -9,7 +10,6 @@
 #include <objbase.h>
 #include <windowsx.h>
 #include <shellapi.h>
-#include <dwmapi.h>
 #include <cmath>
 #include <cstring>
 
@@ -153,7 +153,7 @@ struct Desktop {
         Text error;
         sessionPath = absolutePath(path, error);
         studio.sessionName = fileName(path);
-        auto title = widePath(studio.sessionName + " · ParamEx", error);
+        auto title = wideText(studio.sessionName + " · ParamEx", error);
         if (error.empty())
             SetWindowTextW(hwnd, title.data());
         else
@@ -177,7 +177,7 @@ struct Desktop {
             editor = nullptr;
         }
         Text error;
-        auto value = widePath(studio.editValue, error);
+        auto value = wideText(studio.editValue, error);
         if (!error.empty()) {
             report(std::move(error));
             return;
@@ -201,7 +201,7 @@ struct Desktop {
             Vector<wchar_t> value(size_t(GetWindowTextLengthW(editor)) + 1);
             const auto used = GetWindowTextW(editor, value.data(), int(value.size()));
             Text error;
-            auto text = narrowPath({value.data(), size_t(used)}, error);
+            auto text = utf8(std::u16string(value.begin(), value.begin() + used), error);
             if (!error.empty() || !studio.commit(data, text, error)) {
                 report(error);
                 SetFocus(editor);
@@ -232,7 +232,7 @@ struct Desktop {
                 return;
             }
             Text conversion;
-            auto title = widePath("ParamEx · " + error, conversion);
+            auto title = wideText("ParamEx · " + error, conversion);
             SetWindowTextW(hwnd, conversion.empty() ? title.data() : L"ParamEx · Rendering failed");
             return;
         }
@@ -416,7 +416,14 @@ struct Desktop {
             if (pressed) {
                 act(studio.move(data, x, y));
                 refresh();
-            } else if (studio.hover(x,y)) refresh();
+            } else {
+                TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, hwnd, 0};
+                TrackMouseEvent(&tracking);
+                if (studio.hover(x, y)) refresh();
+            }
+            return 0;
+        case WM_MOUSELEAVE:
+            if (studio.hover(-1, -1)) refresh();
             return 0;
         case WM_LBUTTONUP:
             if (pressed) {
@@ -460,6 +467,7 @@ struct Desktop {
             complete();
             return 0;
         case WM_CLOSE:
+            if (!endEdit(true)) return 0;
             KillTimer(hwnd, updateTimer);
             if (cancelUpdate) SetEvent(cancelUpdate);
             if (job) {
@@ -516,7 +524,8 @@ int runStudio(Vector<Text> initial, bool portable, Text& error) {
     RECT r{0, 0, MulDiv(1280, dpi, 96), MulDiv(820, dpi, 96)}, area{};
     AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi);
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
-    HWND w = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, wc.lpszClassName, L"ParamEx · Studio",
+    // Native EDIT children need a redirected GDI surface above the composition visual.
+    HWND w = CreateWindowExW(0, wc.lpszClassName, L"ParamEx · Studio",
                              WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                              (std::min)(r.right - r.left, area.right - area.left),
                              (std::min)(r.bottom - r.top, area.bottom - area.top), nullptr, nullptr, module, &d);

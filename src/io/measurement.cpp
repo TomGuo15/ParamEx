@@ -1,6 +1,7 @@
 #include "measurement.h"
 #include "workbook.h"
 #include "../core/numeric.h"
+#include "../core/utf.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -336,10 +337,17 @@ struct Columns {
     }
 };
 Vector<Sweep> textSweeps(View bytes, View filename, const Text& ext,Text& error) {
+    if (!validUtf8(bytes)) { error = invalidUnicode; return {}; }
     if (bytes.starts_with("\xef\xbb\xbf")) bytes.remove_prefix(3);
     const auto sample = bytes.substr(0,65536);
-    const char sep = ext == ".tsv" || std::count(sample.begin(),sample.end(),'\t') >
-                                      std::count(sample.begin(),sample.end(),',') ? '\t' : ',';
+    int tabs = 0, commas = 0;
+    bool quoted = false;
+    for (char c : sample) {
+        if (c == '"') quoted = !quoted;
+        else if (!quoted && c == '\t') ++tabs;
+        else if (!quoted && c == ',') ++commas;
+    }
+    const char sep = ext == ".tsv" || tabs > commas ? '\t' : ',';
     Delimited file(bytes,sep);
     Vector<View> row;
     Vector<Sweep> sweeps;

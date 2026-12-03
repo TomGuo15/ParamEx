@@ -214,9 +214,10 @@ bool Studio::commit(Workspace& w, Str value, Text& error) {
         }
         auto& b = u.bands[u.boundIndex];
         bool high = u.field == Field::upper;
-        double v;
-        if (!parseNumber(value, v) || !std::isfinite(v) || b.samples.empty() || v < b.samples.front() ||
-            v > b.samples.back() || (high ? v <= b.left : v >= b.right)) {
+        double v = missing;
+        if (parseNumber(value, v) && b.logFrequency && b.left == b.right) high = v > b.left;
+        if (!std::isfinite(v) || b.samples.empty() || v < b.samples.front() || v > b.samples.back() ||
+            (high ? v <= b.left : v >= b.right)) {
             error = "Enter ordered bounds within the measured range.";
             return false;
         }

@@ -53,7 +53,7 @@ void checkPlotCases() {
             CHECK(scene.measure.advance(text, item.size) <= item.r.w);
             ++bounds;
         }
-        CHECK(bounds == 2);
+        CHECK(bounds == (frequency && scene.bands.back().left == scene.bands.back().right ? 1 : 2));
     }
     cv.columns[0].values = {-2., 0., 1e-2};
     r.analysis = dielectric(cv, geometry, .01);
@@ -67,8 +67,14 @@ void checkPlotCases() {
         r.analysis.curves.push_back({"Output", "VGS=" + std::to_string(i) + " V (-VD)", {{-1, 1e-6}, {0, 0}}});
     for (auto& curve : r.analysis.curves) scene.branches.push_back(curve.branch);
     scene.gate = 72;
+    auto& fit = r.analysis.metrics.emplace_back();
+    fit.key = "gds";
+    fit.branch = scene.branches[scene.gate];
+    fit.value = fit.slope = 5e-6;
+    fit.intercept = 2e-6;
     scene.targets.clear();
     scene.chart(r, rect, Plot::output, scene.branches[scene.gate]);
+    CHECK(scene.bands.back().yHi >= 7 && scene.bands.back().yLo <= 0);
     CHECK(std::any_of(scene.targets.begin(), scene.targets.end(), [](const Target& target) {
         return target.act == Act::gateStep && target.index == 72;
     }));
@@ -101,6 +107,10 @@ void checkSweepIdentity(const fs::path& directory) {
     view.resize(1600,900);
     press(view,w,ui::Act::branch,2);
     auto& state = StudioTestAccess::layout(view,w);
+    view.key(w, 'B', false);
+    CHECK(StudioTestAccess::layout(view, w).bands.front().branch == "Reverse 2");
+    view.key(w, 'F', false);
+    CHECK(StudioTestAccess::layout(view, w).bands.front().branch == "Forward 2");
     const auto& r = w.results[0];
     auto pair = ui::findMetric(r,"DeltaVT","Pair"), pair2 = ui::findMetric(r,"DeltaVT","Pair 2");
     CHECK(pair && pair2 && std::abs(pair->value - pair2->value) > .5);
@@ -152,6 +162,9 @@ void checkCapacitance(Workspace w) {
         return *m;
     };
     Text error;
+    CHECK(std::count_if(scene.items.begin(), scene.items.end(), [](const Item& item) {
+        return item.mark == Mark::boundText;
+    }) == 1);
     const double initial = ci().value;
     CHECK(ci().n == 1 && ci().xMin == 1000 && ci().xMax == 1000);
     // Read screen coordinates from three printed decade ticks independently of the handle transform.
@@ -164,6 +177,10 @@ void checkCapacitance(Workspace w) {
     CHECK(x2 < x3 && std::abs((x3 - x2) - (x4 - x3)) < .1f);
     auto marker = view.handle("Ci", true);
     CHECK(std::abs(marker.x + marker.w / 2 - x3) < .1f);
+    CHECK(press(view, w, Act::bound, 1) == StudioAction::edit);
+    CHECK(view.commit(w, "500", error) && view.commit(w, "Include lower frequencies", error));
+    CHECK(ci().xMin == 500 && ci().xMax == 1000);
+    press(view, w, Act::reset);
     float y = marker.y + marker.h / 2;
     view.down(w, x3, y);
     view.move(w, x4, y);
@@ -178,6 +195,11 @@ void checkCapacitance(Workspace w) {
     CHECK(!view.commit(w, "0", error) && view.commit(w, "2500", error));
     CHECK(w.referenceHz == 2500 && ci().n == 2 && ci().xMin == 2000 && ci().xMax == 3000 && ci().value < initial);
     CHECK(w.session.cohorts.front().geometry.ci == ci().value);
+    Text invalidPath = w.base + "/invalid-reference.paramex";
+    CHECK(writeBytes(invalidPath, R"({"version":2,"cohorts":[],"referenceHz":-1,"fallbackVds":0.1})", error));
+    Workspace invalid;
+    CHECK(invalid.load({&invalidPath, 1}, error) && invalid.results.size() == 1 &&
+          invalid.results[0].analysis.diagnostics.front() == "Reference frequency must be finite and positive.");
     const Text saved = w.base + "/reference.paramex";
     Workspace reopened, seeded;
     CHECK(w.save(saved, error) && reopened.load({&saved, 1}, error));

@@ -37,7 +37,7 @@ void Studio::Impl::drawer(Workspace& w) {
     const auto* keys = tr ? transfer : out ? drain : group;
     float widths[9]{}, xs[9]{};
     widths[0] = std::min(156.f, r.w * .18f);
-    widths[8] = std::min(129.f, r.w * .13f);
+    widths[8] = std::min(136.f, r.w * .15f);
     constexpr float weights[]{.91f, .91f, 1.16f, 1.04f, .94f, 1.16f, .88f};
     for (int i = 1; i <= 7; ++i) widths[i] = (r.w - widths[0] - widths[8]) * weights[i - 1] / 7;
     xs[0] = r.x;
@@ -117,7 +117,7 @@ void Studio::Impl::drawer(Workspace& w) {
                 cell(k, y + 7, fmt(m ? m->value * (key == "Ion" ? 1e6 : 1) : missing, 3, true), r.w < 850 ? 10.f : 12.f,
                      primary);
                 if (m && m->key == "SS" && m->status == "Err")
-                    pill = m->reason.find("leak") != Text::npos ? "SS leakage-limited" : "SS rejected";
+                    pill = m->reason.starts_with("Insufficient leakage-qualified") ? "SS leakage-limited" : "SS rejected";
                 if (m && m->status == "Reviewed" && device)
                     for (auto& review : device->overrides)
                         if (matchesReview(review, a, key, m->branch)) {
@@ -126,7 +126,7 @@ void Studio::Impl::drawer(Workspace& w) {
                             break;
                         }
             }
-            badge({xs[8] + 3, y + 7, widths[8] - 6, 18}, st, pill);
+            badge({xs[8] + 3, y + 7, widths[8] - 13, 18}, st, pill);
         };
         if (tr)
             row(branch, 0);
@@ -178,7 +178,11 @@ void Studio::Impl::drawer(Workspace& w) {
         float valW = measure.advance(value, sz, true);
         if (valW > available) sz *= (available - 1) / valW;
         float sw = spread.empty() ? 0 : measure.advance(spread, sz) + 3;
-        if (measure.advance(value, sz, true) + sw > available) sw = 0;
+        if (sw && measure.advance(value, sz, true) + sw + 3 > available) {
+            cell(k, bottom + 2, value, sz, primary, true);
+            cell(k, bottom + 16, spread, sz, muted);
+            continue;
+        }
         label({xs[k] + 1, bottom + 9, available - sw, 21}, value, {sz, primary, true, 2});
         if (sw > 0) label({xs[k] + widths[k] - gap - sw, bottom + 9, sw, 21}, spread, {sz, muted, false, 2});
     }

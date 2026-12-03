@@ -127,4 +127,4 @@ Measure text at its rendered size, including scripts. C–f plots use a logarith
 3. `stellar-tlm.png` — `TLM` mode (dual `R`<sub>`tot`</sub>`·W(L)` + `R`<sub>`c`</sub>`·W(V`<sub>`GS`</sub>`)` plots + `TLM` table).
 4. `stellar-guide.png` — `?` Technical Guide modal open over `Transfer` mode.
 
-The same command renders the Output and TLM guide tabs as `stellar-guide-output.png` and `stellar-guide-tlm.png`. The latter uses a 1024×680 DIP viewport, as do `stellar-compact-transfer.png` and `stellar-compact-cv.png`. The compact capacitance view shows TFT A01’s 20 Hz–1 MHz MIM C–f sweep and the expanded stack calculator.
+The same command renders the Output and TLM guide tabs as `stellar-guide-output.png` and `stellar-guide-tlm.png`. The `stellar-compact-*` counterparts use a 1024×680 DIP viewport at 96 DPI. `stellar-compact-cf-stack.png` shows the 20 Hz–1 MHz MIM frequency sweep with its single-frequency marker and expanded stack calculator; `stellar-compact-cv.png` shows the bias plateau.

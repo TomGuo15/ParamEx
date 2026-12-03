@@ -19,6 +19,12 @@ char32_t nextUtf8(std::string_view text, size_t& offset) {
     return code;
 }
 
+bool validUtf8(std::string_view text) {
+    for (size_t i = 0; i < text.size();)
+        if (nextUtf8(text, i) == invalidCode) return false;
+    return true;
+}
+
 bool appendUtf8(Text& out, char32_t code) {
     if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return false;
     if (code < 128) { out += static_cast<char>(code); return true; }

@@ -266,7 +266,7 @@ bool Workspace::load(std::span<const Text> paths, Text& error, const Text& exclu
                 else badSession = "Reference frequency must be finite and positive.";
             }
             // Normalize the alias on import so older releases can read the next save.
-            if (object.find("fallbackVds")) {
+            if (badSession.empty() && object.find("fallbackVds")) {
                 object.take("tlmFallbackVds", badSession);
                 for (auto& member : object.children)
                     if (member.name == "fallbackVds") member.name = "tlmFallbackVds";
