@@ -148,7 +148,7 @@ void Studio::Impl::drawer(Workspace& w) {
     add(Mark::fill, {r.x, bottom, r.w, 34}, 0xf6f9fb);
     line(r.x, bottom, r.x + r.w, bottom, edge);
     float footerSize = r.w < 850 ? 9.f : 10.5f;
-    Text counts = "Overall (n = " + decimal(accepted) + ", " + decimal(rejected);
+    Text counts = "Overall (n = " + std::to_string(accepted) + ", " + std::to_string(rejected);
     Text total = counts + " rejected)";
     if (measure.advance(total, footerSize, true) > widths[0] - 13) total = counts + " rej.)";
     if (measure.advance(total, footerSize, true) > widths[0] - 13) footerSize = 9.f;

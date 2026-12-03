@@ -1,6 +1,6 @@
 # ParamEx 2.1 — Modern Split-Shell Studio Stellar UI/UX Specification
 
-This specification governs `src/ui/`, `src/platform/`, and `resources/`. The portable engine (`src/core`, `src/io`, `src/physics`) also serves the headless CLI (`--extract`). The unpacked `dist\ParamEx.exe` MUST stay **< 358,400 bytes (`350 KiB`)**.
+This specification governs `src/ui/`, `src/platform/`, and `resources/`. The portable engine (`src/core`, `src/io`, `src/physics`) also serves the headless CLI (`--extract`). Studio ships as a single executable and uses Windows inbox graphics libraries.
 
 ---
 

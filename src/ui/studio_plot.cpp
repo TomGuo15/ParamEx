@@ -200,7 +200,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, const Ge
         double v = (std::ceil(xr.lo / dx) + i) * dx;
         if (v > xr.hi) break;
         line(x(v), frame.y, x(v), frame.y + frame.h, grid);
-        auto t = frequency ? "10^{" + decimal(static_cast<int>(v)) + "}" : fmt(v);
+        auto t = frequency ? "10^{" + std::to_string(static_cast<int>(v)) + "}" : fmt(v);
         float tw = measure.advance(t, 10.5f) + 2;
         float tx = std::clamp(x(v) - tw / 2, r.x, r.x + r.w - tw);
         if (tx >= lastLabelEnd) {
@@ -240,7 +240,7 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, const Ge
         b.logFrequency = frequency;
         for (auto p : measured->points)
             if (std::isfinite(p.x) && (!frequency || p.x > 0)) b.samples.push_back(p.x);
-        sortValues(b.samples);
+        std::ranges::sort(b.samples);
         add(Mark::window, frame, std::isfinite(m->xMin) || field == Field::reason ? colors[accentBg] : 0, 0, idx);
         plate(chip, mat, edge, 6);
         for (int side = 0; side < 2; ++side) {

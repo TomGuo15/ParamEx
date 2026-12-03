@@ -1,48 +1,38 @@
 #include "numeric.h"
 #include <algorithm>
-#include <cstdio>
-#include <cerrno>
-#include <cstdlib>
-#include <locale.h>
+#include <charconv>
 #include <cmath>
 
 namespace px {
-namespace {
-struct NumericLocale {
-    _locale_t handle=_create_locale(LC_NUMERIC,"C");
-    ~NumericLocale() { if (handle) _free_locale(handle); }
-};
-const NumericLocale cLocale;
-}
 bool parseNumber(std::string_view text, double& value) {
-    auto first = text.find_first_not_of(" \r\n\t");
+    constexpr std::string_view whitespace = " \r\n\t";
+    auto first = text.find_first_not_of(whitespace);
     if (first == text.npos) return false;
-    text = text.substr(first, text.find_last_not_of(" \r\n\t") - first + 1);
-    if (text.find_first_not_of("0123456789+-eE.")!=text.npos) return false;
-    char local[96];
-    Text longText;
-    const char* begin;
-    if (text.size()<sizeof local) {
-        text.copy(local,text.size()); local[text.size()]='\0'; begin=local;
-    } else { longText.assign(text); begin=longText.c_str(); }
-    char* end=nullptr;
-    errno=0;
-    double parsed=_strtod_l(begin,&end,cLocale.handle);
-    if (end!=begin+text.size() || !std::isfinite(parsed) || (parsed==0 && errno==ERANGE)) return false;
+    text = text.substr(first, text.find_last_not_of(whitespace) - first + 1);
+    if (text.front() == '+') {
+        text.remove_prefix(1);
+        if (text.empty() || (text.front() != '.' && (text.front() < '0' || text.front() > '9'))) return false;
+    }
+    double parsed;
+    auto end = text.data() + text.size();
+    auto result = std::from_chars(text.data(), end, parsed);
+    if (result.ec != std::errc{} || result.ptr != end || !std::isfinite(parsed)) return false;
     value = parsed;
     return true;
 }
 
-Text formatNumber(double value,int significantDigits) {
+Text formatNumber(double value, int significantDigits) {
     if (!std::isfinite(value)) return {};
     char buf[48];
-    int n=_snprintf_s_l(buf,sizeof buf,_TRUNCATE,"%.*g",cLocale.handle,significantDigits,value);
-    if (n<0) return {};
-    return {buf, static_cast<size_t>(n)};
+    auto result = std::to_chars(buf, buf + sizeof buf, value, std::chars_format::general, significantDigits);
+    return result.ec == std::errc{} ? Text(buf, result.ptr) : Text{};
 }
+
 Text number(double value) {
-    auto text=formatNumber(value,15);
-    return _strtod_l(text.c_str(),nullptr,cLocale.handle)==value ? text : formatNumber(value,17);
+    if (!std::isfinite(value)) return {};
+    char buf[32];
+    auto result = std::to_chars(buf, buf + sizeof buf, value);
+    return result.ec == std::errc{} ? Text(buf, result.ptr) : Text{};
 }
 
 Text number(double value,Text& error) {
@@ -83,18 +73,10 @@ Fit regress(std::span<const Point> points, bool origin) {
     return fit;
 }
 
-void sortValues(std::span<double> values) {
-    if (values.size() < 2) return;
-    std::qsort(values.data(), values.size(), sizeof(double), [](const void* a, const void* b) {
-        double x = *static_cast<const double*>(a), y = *static_cast<const double*>(b);
-        return (x > y) - (x < y);
-    });
-}
-
 double quantile(Vector<double> values, double fraction) {
     if (values.empty() || !(fraction >= 0 && fraction <= 1)) return missing;
     for (double value : values) if (!std::isfinite(value)) return missing;
-    sortValues(values);
+    std::ranges::sort(values);
     double idx = fraction*(values.size()-1);
     size_t i = static_cast<size_t>(idx);
     return std::lerp(values[i], values[static_cast<size_t>(std::ceil(idx))], idx-i);

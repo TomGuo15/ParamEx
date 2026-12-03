@@ -64,7 +64,7 @@ void Studio::Impl::guide() {
     plate(r, white, edge, 10);
     const float titleWidth = measure.advance("Technical Guide", 19, true);
     label({left, r.y + 13, titleWidth, 31}, "Technical Guide", {19, primary, true});
-    label({left + titleWidth + 10, r.y + 19, 95, 19}, Text("v") + appVersion, {12, muted});
+    label({left + titleWidth + 10, r.y + 19, 95, 19}, Text("v").append(appVersion), {12, muted});
     constexpr Str pages[]{"Transfer", "Output", "TLM"};
     R tabs{r.x + (w - 222) / 2, r.y + 12, 222, 30};
     plate(tabs, mat, edge, 7);

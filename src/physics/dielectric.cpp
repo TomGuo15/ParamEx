@@ -52,7 +52,7 @@ Analysis dielectric(const Sweep& s, const Geometry& g, double referenceHz, std::
         }
         if (cf && gate && !gate->empty())
             for (double bias:*gate) if (bias!=gate->front()) valid=false;
-        sortValues(axes);
+        std::ranges::sort(axes);
         axes.erase(std::unique(axes.begin(),axes.end()),axes.end());
         if (valid && axes.size()>=3) {
             const auto [lo,hi]=std::minmax_element(values.begin(),values.end());
@@ -91,7 +91,7 @@ Analysis dielectric(const Sweep& s, const Geometry& g, double referenceHz, std::
         Vector<double> cs, biases;
         auto finish = [&] {
             if (cs.size() < 3 || cs.size() <= ci.n) return;
-            sortValues(biases);
+            std::ranges::sort(biases);
             biases.erase(std::unique(biases.begin(),biases.end()),biases.end());
             if (biases.size() < 3 || (biases.front() != minBias && biases.back() != maxBias)) return;
             estimate = quantile(cs,.5);

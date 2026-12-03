@@ -1,5 +1,6 @@
 #include "detail.h"
 #include "../io/measurement.h"
+#include <map>
 
 namespace px {
 using namespace detail;
@@ -9,7 +10,7 @@ using Gate = std::pair<bool,double>; // false = ungated.
 struct DeviceResistance { double length, width, resistance, ci; };
 struct Sheet { double gate, rsh, ci; Text label; };
 
-void collect(const TlmInput& input, FlatMap<Gate,Vector<DeviceResistance>>& groups, Vector<double>& steps,
+void collect(const TlmInput& input, std::map<Gate,Vector<DeviceResistance>>& groups, Vector<double>& steps,
              double leakageFactor, Analysis& a) {
     const auto* s = input.sweep;
     const Text& name = input.source;
@@ -30,7 +31,7 @@ void collect(const TlmInput& input, FlatMap<Gate,Vector<DeviceResistance>>& grou
         a.diagnostics.push_back(name + ": TLM requires positive L, W and measured ID."); return;
     }
     const double fixedVd = parameter(*s,"VDS"), fixedVg = parameter(*s,"VGS");
-    FlatMap<Gate,Vector<Point>> data;
+    std::map<Gate,Vector<Point>> data;
     size_t dropped = 0;
     for (size_t i = 0; i < id->size(); ++i) {
         const double gate = vg ? cell(vg,i) : fixedVg;
@@ -50,7 +51,7 @@ void collect(const TlmInput& input, FlatMap<Gate,Vector<DeviceResistance>>& grou
         if (positive(v) && positive(current)) points.push_back({v,current});
         else if (v != 0 || current != 0) ++dropped;
     }
-    if (dropped) a.diagnostics.push_back(name + ": " + decimal(dropped) + " invalid or leakage-limited TLM row(s).");
+    if (dropped) a.diagnostics.push_back(name + ": " + std::to_string(dropped) + " invalid or leakage-limited TLM row(s).");
     for (auto& [gate,points] : data) {
         auto& group = groups[gate];
         if (points.empty()) { a.diagnostics.push_back(name + ": no usable drain-bias samples."); continue; }
@@ -79,7 +80,7 @@ void collect(const TlmInput& input, FlatMap<Gate,Vector<DeviceResistance>>& grou
 
 Analysis tlm(std::span<const TlmInput> inputs, std::span<const Override> windows, double leakageFactor) {
     Analysis a;
-    FlatMap<Gate,Vector<DeviceResistance>> groups;
+    std::map<Gate,Vector<DeviceResistance>> groups;
     Vector<double> steps;
     for (const auto& in : inputs) collect(in,groups,steps,leakageFactor,a);
     if (groups.empty()) a.metrics.push_back(metric("RcW","TLM",noMetric,"No usable length series."));
@@ -88,7 +89,7 @@ Analysis tlm(std::span<const TlmInput> inputs, std::span<const Override> windows
     for (auto& [gate,devices] : groups) {
         Text label = gate.first ? gateLabel(gate.second) : "Ohmic";
         const auto* w = window(windows,label,{"TLM","RcW","Rsh","LT","2Rc","Rc"});
-        FlatMap<double,Vector<double>> byLength;
+        std::map<double,Vector<double>> byLength;
         double width = noMetric, ci = noMetric;
         bool first = true;
         for (auto& d : devices) {

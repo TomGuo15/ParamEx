@@ -52,7 +52,7 @@ void Studio::Impl::stage(Workspace& w) {
         }
         x += step * n + 14;
         if (tr && branches.size() > 2) {
-            link({x, y, 62, 28}, "Pair " + decimal(branchIndex / 2 + 1) + " ›", Act::branch,
+            link({x, y, 62, 28}, "Pair " + std::to_string(branchIndex / 2 + 1) + " ›", Act::branch,
                  ((branchIndex / 2 + 1) * 2) % branches.size());
             x += 66;
         }

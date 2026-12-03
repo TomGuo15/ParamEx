@@ -25,7 +25,7 @@ struct Parser {
     std::string_view input;
     size_t pos = 0;
     Text& error;
-    void fail() const { if (error.empty()) error = "invalid JSON at byte "+decimal(pos); }
+    void fail() const { if (error.empty()) error = "invalid JSON at byte "+std::to_string(pos); }
     char peek() const { return pos == input.size() ? '\0' : input[pos]; }
     bool eat(char c) { if (pos == input.size() || peek() != c) return false; ++pos; return true; }
     void space() { while (peek()==' ' || peek()=='\r' || peek()=='\t' || peek()=='\n') ++pos; }

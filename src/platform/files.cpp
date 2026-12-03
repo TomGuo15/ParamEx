@@ -4,156 +4,167 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
+#include <filesystem>
 #include <memory>
 
 namespace px {
 namespace {
-void fail(const char* what,const Text& path,Text& error) {
-    const auto code=GetLastError();
-    error=what;
-    error+=' ';
-    error+=path;
-    error+=" (Win32 ";
-    error+=decimal(code);
-    error+=')';
-}
-DWORD attributes(const Text& path,Text& error) {
-    auto w=widePath(path,error);
-    if (!error.empty()) return INVALID_FILE_ATTRIBUTES;
-    auto attr=GetFileAttributesW(w.data());
-    auto e=GetLastError();
-    if (attr==INVALID_FILE_ATTRIBUTES && e!=ERROR_FILE_NOT_FOUND && e!=ERROR_PATH_NOT_FOUND)
-        fail("Cannot inspect",path,error);
-    return attr;
-}
-}
-Text absolutePath(const Text& path,Text& error) {
-    auto w=widePath(path,error);
+namespace fs = std::filesystem;
+
+fs::path nativePath(const Text& text, Text& error) {
+    auto wide = widePath(text, error);
     if (!error.empty()) return {};
-    auto len=GetFullPathNameW(w.data(),0,nullptr,nullptr);
-    Vector<wchar_t> buffer(len);
-    auto used=len ? GetFullPathNameW(w.data(),len,buffer.data(),nullptr) : 0;
-    if (!used || used>=len) {
-        fail("Cannot resolve",path,error);
+    fs::path path(wide.data());
+    path.make_preferred();
+    return path;
+}
+Text utf8Path(const fs::path& path, Text& error) {
+    auto text = narrowPath(path.native(), error);
+    std::replace(text.begin(), text.end(), '\\', '/');
+    return text;
+}
+void fail(const char* what, const Text& path, Text& error, int code = GetLastError()) {
+    error = Text(what) + ' ' + path + " (Win32 " + std::to_string(code) + ')';
+}
+fs::path resolve(const fs::path& path, Text& error) {
+    if (!error.empty()) return {};
+    std::error_code ec;
+    auto result = fs::absolute(path, ec);
+    if (ec || result.empty()) {
+        fail("Cannot resolve", utf8Path(path, error), error, ec ? ec.value() : ERROR_INVALID_NAME);
         return {};
     }
-    auto normalized=narrowPath({buffer.data(),used},error);
-    std::replace(normalized.begin(),normalized.end(),'\\','/');
-    while (normalized.size()>3 && normalized.back()=='/') normalized.pop_back();
-    return normalized;
+    if (!result.has_filename() && result.has_relative_path()) result = result.parent_path();
+    return result;
 }
-Text joinPath(const Text& base,const Text& path,Text& error) {
-    if (path.empty() || path[0]=='/' || path[0]=='\\' || (path.size()>1 && path[1]==':')) return absolutePath(path,error);
-    return absolutePath(base+"/"+path,error);
+bool equalPath(const fs::path& a, const fs::path& b) {
+    return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
 }
-Text fileName(const Text& path) { return path.substr(path.find_last_of("/\\")+1); }
+}
+Text absolutePath(const Text& path, Text& error) {
+    return utf8Path(resolve(nativePath(path, error), error), error);
+}
+Text joinPath(const Text& base, const Text& path, Text& error) {
+    auto child = nativePath(path, error);
+    if (!child.empty() && !child.has_root_path()) child = nativePath(base, error) / child;
+    return utf8Path(resolve(child, error), error);
+}
+Text fileName(const Text& path) {
+    Text error;
+    return utf8Path(nativePath(path, error).filename(), error);
+}
 Text parentPath(const Text& path) {
-    auto end=path.rfind('/');
-    if (end==path.npos) return {};
-    if (end==2 && path[1]==':') ++end;
-    return path.substr(0,end);
+    Text error;
+    return utf8Path(nativePath(path, error).parent_path(), error);
 }
-bool samePath(const Text& a,const Text& b,Text& error) {
-    auto left=widePath(a,error), right=widePath(b,error);
-    if (!error.empty()) return false;
-    int cmp=CompareStringOrdinal(left.data(),-1,right.data(),-1,TRUE);
-    if (!cmp) fail("Cannot compare",a,error);
-    return cmp==CSTR_EQUAL;
+bool samePath(const Text& a, const Text& b, Text& error) {
+    auto left = nativePath(a, error), right = nativePath(b, error);
+    return error.empty() && equalPath(left, right);
 }
-Text relativePath(const Text& path,const Text& base,Text& error) {
-    // Both operands are absolute. Never cross a drive or a UNC share with "..".
-    size_t i=0,j=0,components=0;
-    while (i<path.size() && j<base.size()) {
-        auto a=path.find('/',i),b=base.find('/',j);
-        if (!samePath(path.substr(i,a-i),base.substr(j,b-j),error)) break;
-        i=a==path.npos ? path.size() : a+1;
-        j=b==base.npos ? base.size() : b+1;
-        ++components;
-    }
+Text relativePath(const Text& path, const Text& base, Text& error) {
+    auto target = resolve(nativePath(path, error), error);
+    auto from = resolve(nativePath(base, error), error);
     if (!error.empty()) return {};
-    if (!components || (path.starts_with("//") && components<4)) return path;
-    Text rel;
-    while (j<base.size()) {
-        rel+="../";
-        auto next=base.find('/',j);
-        if (next==base.npos) break;
-        j=next+1;
+    const auto root = target.root_name();
+    if (!equalPath(root, from.root_name())) return utf8Path(target, error);
+
+    // The first component after a UNC server names the share. Keep it inside the volume boundary.
+    auto dest = target.relative_path(), source = from.relative_path();
+    auto [next, parent] = std::mismatch(dest.begin(), dest.end(), source.begin(), source.end(), equalPath);
+    if (root.native().starts_with(L"\\\\") && (next != dest.end() || parent != source.end())) {
+        const bool extendedUnc = root == L"\\\\?" && dest.begin() != dest.end() && equalPath(*dest.begin(), L"UNC");
+        const auto volumeComponents = extendedUnc ? 3 : 1;
+        if (std::distance(dest.begin(), next) < volumeComponents) return utf8Path(target, error);
     }
-    rel+=path.substr(i);
-    if (rel.ends_with('/')) rel.pop_back();
-    return rel.empty()? "." : rel;
+
+    fs::path relative;
+    for (; parent != source.end(); ++parent) relative /= L"..";
+    for (; next != dest.end(); ++next) relative /= *next;
+    return relative.empty() ? "." : utf8Path(relative, error);
 }
-bool exists(const Text& path,Text& error) {
-    return attributes(path,error)!=INVALID_FILE_ATTRIBUTES;
+bool exists(const Text& path, Text& error) {
+    auto native = nativePath(path, error);
+    if (!error.empty()) return false;
+    std::error_code ec;
+    auto result = fs::exists(native, ec);
+    if (ec) fail("Cannot inspect", path, error, ec.value());
+    return result;
 }
-bool isDirectory(const Text& path,Text& error) {
-    auto attr=attributes(path,error);
-    return attr!=INVALID_FILE_ATTRIBUTES && (attr&FILE_ATTRIBUTE_DIRECTORY);
+bool isDirectory(const Text& path, Text& error) {
+    auto native = nativePath(path, error);
+    if (!error.empty()) return false;
+    std::error_code ec;
+    auto status = fs::status(native, ec);
+    if (ec && status.type() != fs::file_type::not_found) fail("Cannot inspect", path, error, ec.value());
+    return fs::is_directory(status);
 }
 namespace {
-void appendProblem(Text& diagnostics,const Text& problem) {
+void appendProblem(Text& diagnostics, const Text& problem) {
     if (problem.empty()) return;
-    if (!diagnostics.empty()) diagnostics+='\n';
-    diagnostics+=problem;
+    if (!diagnostics.empty()) diagnostics += '\n';
+    diagnostics += problem;
 }
-void enumerate(const Text& dir,bool recursive,const Text& exclude,Vector<Text>& files,Text& error) {
-    auto pattern=widePath(dir+"/*",error);
-    if (!error.empty()) return;
-    WIN32_FIND_DATAW data{};
-    struct Find { HANDLE h; ~Find(){if(h!=INVALID_HANDLE_VALUE) FindClose(h);} };
-    Find search{FindFirstFileW(pattern.data(),&data)};
-    if (search.h==INVALID_HANDLE_VALUE) {
-        if (GetLastError()!=ERROR_FILE_NOT_FOUND) fail("Cannot list",dir,error);
-        return;
-    }
-    do {
-        std::wstring_view leaf=data.cFileName;
-        if (leaf==L"." || leaf==L"..") continue;
+void enumerate(const fs::path& dir, bool recursive, const fs::path& exclude, Vector<Text>& files, Text& error) {
+    std::error_code ec;
+    fs::directory_iterator it(dir, ec), end;
+    while (!ec && it != end) {
         Text problem;
-        auto path=joinPath(dir,narrowPath(leaf,problem),problem);
+        const auto& entry = *it;
+        const auto& path = entry.path();
+        auto name = utf8Path(path, problem);
         if (problem.empty()) {
-            if (!(data.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)) files.push_back(std::move(path));
-            else if (recursive && !(data.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT) &&
-                (exclude.empty() || !samePath(path,exclude,problem)) && problem.empty())
-                enumerate(path,true,exclude,files,problem);
+            if (!entry.is_directory(ec)) {
+                if (!ec) files.push_back(std::move(name));
+            } else if (recursive && !equalPath(path, exclude)) {
+                // Windows also has directory reparse points other than symlinks and junctions.
+                auto attributes = GetFileAttributesW(path.c_str());
+                if (attributes == INVALID_FILE_ATTRIBUTES) fail("Cannot inspect", name, problem);
+                else if (!(attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+                    enumerate(path, true, exclude, files, problem);
+            }
+            if (ec) fail("Cannot inspect", name, problem, ec.value());
         }
-        appendProblem(error,problem);
-    } while (FindNextFileW(search.h,&data));
-    if (GetLastError()!=ERROR_NO_MORE_FILES) {
+        appendProblem(error, problem);
+        it.increment(ec);
+    }
+    if (ec) {
         Text problem;
-        fail("Cannot finish listing",dir,problem);
-        appendProblem(error,problem);
+        auto name = utf8Path(dir, problem);
+        if (problem.empty()) fail("Cannot list", name, problem, ec.value());
+        appendProblem(error, problem);
     }
 }
 }
-Vector<Text> listFiles(const Text& directory,Text& error,bool recursive,const Text& exclude) {
+Vector<Text> listFiles(const Text& directory, Text& error, bool recursive, const Text& exclude) {
+    auto dir = resolve(nativePath(directory, error), error);
+    auto skip = exclude.empty() ? fs::path{} : resolve(nativePath(exclude, error), error);
     Vector<Text> files;
-    enumerate(directory,recursive,exclude,files,error);
+    if (error.empty()) enumerate(dir, recursive, skip, files, error);
     if (!recursive && !error.empty()) return {};
-    std::sort(files.begin(),files.end());
+    std::sort(files.begin(), files.end());
     return files;
 }
-bool makeDirectory(const Text& path,Text& error) {
-    auto w=widePath(path,error);
+bool makeDirectory(const Text& path, Text& error) {
+    auto native = nativePath(path, error);
     if (!error.empty()) return false;
-    if (CreateDirectoryW(w.data(),nullptr)) return true;
-    if (GetLastError()==ERROR_ALREADY_EXISTS && isDirectory(path,error)) return false;
-    if (error.empty()) fail("Cannot create directory",path,error);
-    return false;
+    std::error_code ec;
+    auto created = fs::create_directory(native, ec);
+    if (ec) fail("Cannot create directory", path, error, ec.value());
+    return created;
 }
-Text createStagingDirectory(const Text& out,Text& error) {
-    for (auto tag=GetTickCount64(); error.empty(); ++tag) {
-        auto candidate=out+"/paramex-stage-"+decimal(tag);
-        if (makeDirectory(candidate,error)) return candidate;
+Text createStagingDirectory(const Text& out, Text& error) {
+    for (auto tag = GetTickCount64(); error.empty(); ++tag) {
+        auto candidate = out + "/paramex-stage-" + std::to_string(tag);
+        if (makeDirectory(candidate, error)) return candidate;
     }
     return {};
 }
-bool makeDirectories(const Text& path,Text& error) {
-    if (isDirectory(path,error)) return true;
+bool makeDirectories(const Text& path, Text& error) {
+    auto native = nativePath(path, error);
     if (!error.empty()) return false;
-    auto parent=parentPath(path);
-    if (!parent.empty() && parent!=path && !makeDirectories(parent,error)) return false;
-    makeDirectory(path,error);
+    std::error_code ec;
+    fs::create_directories(native, ec);
+    if (ec) fail("Cannot create directory", path, error, ec.value());
     return error.empty();
 }
 bool flushFile(const Text& path,Text& error) {
@@ -168,9 +179,11 @@ bool flushFile(const Text& path,Text& error) {
     CloseHandle(file);
     return error.empty();
 }
-bool renameFile(const Text& from,const Text& to,Text& error) {
-    auto src=widePath(from,error),dest=widePath(to,error);
-    if (error.empty() && !MoveFileW(src.data(),dest.data())) fail("Cannot rename to",to,error);
+bool renameFile(const Text& from, const Text& to, Text& error) {
+    auto source = nativePath(from, error), dest = nativePath(to, error);
+    if (!error.empty()) return false;
+    // Publication and rollback require an atomic no-replace rename, including against external writers.
+    if (!MoveFileW(source.c_str(), dest.c_str())) fail("Cannot rename to", to, error);
     return error.empty();
 }
 PublicationLock::PublicationLock(const Text& directory,Text& error) : handle(INVALID_HANDLE_VALUE) {
@@ -181,17 +194,12 @@ PublicationLock::PublicationLock(const Text& directory,Text& error) : handle(INV
     if (handle==INVALID_HANDLE_VALUE) fail("Cannot lock output directory",directory,error);
 }
 PublicationLock::~PublicationLock() { if (handle!=INVALID_HANDLE_VALUE) CloseHandle(handle); }
-bool discardStaging(const Text& dir,Text& error) {
-    // The staging area contains only flat generated files and its one backup directory.
-    for (auto sub:{dir+"/previous",dir}) if (isDirectory(sub,error)) {
-        for (auto& path:listFiles(sub,error)) {
-            auto w=widePath(path,error);
-            if (error.empty() && !DeleteFileW(w.data())) fail("Cannot remove",path,error);
-            if (!error.empty()) return false;
-        }
-        auto w=widePath(sub,error);
-        if (error.empty() && !RemoveDirectoryW(w.data())) fail("Cannot remove",sub,error);
-    }
+bool discardStaging(const Text& dir, Text& error) {
+    auto native = nativePath(dir, error);
+    if (!error.empty()) return false;
+    std::error_code ec;
+    fs::remove_all(native, ec);
+    if (ec) fail("Cannot remove", dir, error, ec.value());
     return error.empty();
 }
 Text readBytes(const Text& path,Text& error) {

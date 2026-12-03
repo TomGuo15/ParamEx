@@ -1,5 +1,6 @@
 #include "test.h"
 #include "platform/files.h"
+#include "core/utf.h"
 #include <filesystem>
 #include <fstream>
 #include "app/extract.h"
@@ -74,7 +75,21 @@ void test_tables() {
     CHECK(writeCsv({{1.0,missing}},error).empty() && error=="non-finite number");
 }
 
+static void test_paths() {
+    Text error;
+    CHECK(parentPath(R"(C:\試料\run.csv)")=="C:/試料");
+    CHECK(fileName(R"(C:\試料\run.csv)")=="run.csv");
+    CHECK(relativePath("C:/Å/試料/run.csv","c:/å/Archive",error)=="../試料/run.csv");
+    CHECK(relativePath("D:/試料/run.csv","C:/lab",error)=="D:/試料/run.csv");
+    CHECK(relativePath("//server/data/run.csv","//SERVER/archive",error)=="//server/data/run.csv");
+    CHECK(relativePath("//server/data/run.csv","//SERVER/Data",error)=="run.csv");
+    CHECK(relativePath("C:/lab","C:/lab",error)=="." && error.empty());
+    CHECK(absolutePath("invalid\xff",error).empty() && error==invalidUnicode);
+    error.clear();
+    CHECK(joinPath("C:/lab",Text("a\0b",3),error).empty() && error=="Embedded NUL in Windows text");
+}
 void test_extraction() {
+    test_paths();
     px::Text error;
     auto read = [&](const px::Text& path) {
         auto bytes = readBytes(path,error);
@@ -84,6 +99,11 @@ void test_extraction() {
     auto dir=fs::temp_directory_path()/("paramex-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     CHECK(fs::create_directory(dir));
     const auto base=utf8Path(dir);
+    const auto first=base+"/試料.csv", second=base+"/測定.csv";
+    CHECK(writeBytes(first,"new",error) && writeBytes(second,"existing",error));
+    CHECK(!renameFile(first,second,error) && error.starts_with("Cannot rename"));
+    error.clear();
+    CHECK(read(first)=="new" && read(second)=="existing");
     CHECK(writeBytes(base+"/cap.csv","VG (V),C (F)\n0,1e-11\n1,2e-11\n2,2e-11\n3,2e-11\n4,2e-11\n",error));
     auto invalidPath=base+"/cap.csv"+'\0'+"suffix";
     CHECK(readBytes(invalidPath,error).empty() && error=="Embedded NUL in Windows text");
@@ -122,6 +142,12 @@ void test_extraction() {
     px::Vector<px::Text> savedInput={base+"/reviewed.paramex"};
     CHECK(restored.load(savedInput,error));
     CHECK(restored.matchesSavedSession(savedInput.front()));
+    auto alternate = read(savedInput.front());
+    const Text width = "\"widthUm\":100";
+    auto at = alternate.find(width);
+    CHECK(at != Text::npos);
+    alternate.replace(at,width.size(),"\"widthUm\":1.00e2");
+    CHECK(writeBytes(savedInput.front(),alternate,error) && restored.matchesSavedSession(savedInput.front()));
     CHECK(restored.device(0)->reviewed && restored.device(0)->overrides.front().reason=="Stable accumulation plateau");
     CHECK(restored.review(0,{"Ci","C-V",0,1,"Check rising edge"},error));
     CHECK(!restored.matchesSavedSession(savedInput.front()));

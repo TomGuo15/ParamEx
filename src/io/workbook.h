@@ -1,8 +1,7 @@
 #pragma once
-#include "core/text.h"
+#include "core/types.h"
 #include <string_view>
 #include <variant>
-#include "core/vector.h"
 
 namespace px {
 using Cell = std::variant<std::monostate, Text, double>;

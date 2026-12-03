@@ -391,7 +391,7 @@ void Workspace::recompute() {
                         r.family = family;
                         if ((r.family == "TLM" || r.family == "Transfer") &&
                             std::binary_search(input.missingDrain.begin(), input.missingDrain.end(),
-                                               static_cast<size_t>(&sweep - input.sweeps.begin()))) {
+                                               static_cast<size_t>(&sweep - input.sweeps.data()))) {
                             if (fallback.empty()) sweep.meta.erase("VDS");
                             else {
                                 sweep.meta["VDS"] = fallback;
@@ -548,7 +548,7 @@ void Workspace::remove(size_t row, bool wholeDevice) {
         inputs.erase(inputs.begin() + p.offset + i);
         d.files.erase(d.files.begin() + i);
     }
-    if (d.files.empty()) sub.devices.erase(&d);
+    if (d.files.empty()) sub.devices.erase(sub.devices.begin() + p.device);
     else d.overrides.erase(std::remove_if(d.overrides.begin(), d.overrides.end(),
         [&](const Review& review) { return review.source == source; }), d.overrides.end());
     recompute();

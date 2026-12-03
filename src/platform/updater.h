@@ -1,7 +1,6 @@
 #pragma once
 #include "core/version.h"
-#include "core/text.h"
-#include "core/vector.h"
+#include "core/types.h"
 #include <windows.h>
 
 namespace px {

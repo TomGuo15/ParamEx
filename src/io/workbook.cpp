@@ -296,7 +296,7 @@ Text writeWorkbook(const Vector<Sheet>& sheets,Text& error) {
         if (sheet.name.empty() || units > 31 ||
             sheet.name.find_first_of("[]:*?/\\") != Text::npos)
             { error = "Invalid worksheet name"; return {}; }
-        const auto id = decimal(i+1), path = "worksheets/sheet"+id+".xml";
+        const auto id = std::to_string(i+1), path = "worksheets/sheet"+id+".xml";
         appendParts(book,{"<sheet name=\"",escape(sheet.name,error),"\" sheetId=\"",id,"\" r:id=\"rId",id,"\"/>"});
         appendParts(rels,{"<Relationship Id=\"rId",id,"\" Type=\"",relNs,"/worksheet\" Target=\"",path,"\"/>"});
         appendParts(types,{"<Override PartName=\"/xl/",path,"\" ContentType=\"",mime,"worksheet+xml\"/>"});
@@ -305,7 +305,7 @@ Text writeWorkbook(const Vector<Sheet>& sheets,Text& error) {
         appendParts(xml,{"<worksheet xmlns=\"",mainNs,"\"><sheetData>"});
         if (sheet.rows.size() > 1048576) { error = "Worksheet row limit exceeded"; return {}; }
         for (size_t j = 0; j < sheet.rows.size(); ++j) {
-            const auto r = decimal(j+1);
+            const auto r = std::to_string(j+1);
             appendParts(xml,{"<row r=\"",r,"\">"});
             const auto& row = sheet.rows[j];
             if (row.size() > 16384) { error = "Worksheet column limit exceeded"; return {}; }

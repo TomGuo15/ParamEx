@@ -4,6 +4,7 @@
 #include "platform/files.h"
 #include "platform/fingerprint.h"
 #include "platform/registration.h"
+#include <algorithm>
 #include <shlobj.h>
 #include <winhttp.h>
 
@@ -41,7 +42,7 @@ bool httpsGet(Str url, size_t cap, HANDLE cancel, Text& bytes) {
     if (!metadata && !url.starts_with(downloads)) return false;
     const auto deadline = GetTickCount64() + 60000;
     Text error;
-    auto userAgent = wideText(Text("ParamEx/") + appVersion, error);
+    auto userAgent = wideText(Text("ParamEx/").append(appVersion), error);
     auto path = wideText(url.substr(url.find('/', 8)), error);
     if (!error.empty()) return false;
     InternetHandle session{WinHttpOpen(userAgent.data(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr,
@@ -98,7 +99,7 @@ Str field(const Json& object, Str key) {
 bool findAsset(const Json& assets, Str name, const Text& prefix, const Json*& found) {
     for (auto& asset : assets.children) {
         if (field(asset, "name") != name) continue;
-        if (found || field(asset, "browser_download_url") != Str(prefix + name)) return false;
+        if (found || field(asset, "browser_download_url") != prefix + Text(name)) return false;
         found = &asset;
     }
     return true;
@@ -309,8 +310,8 @@ UpdateResult checkUpdate(const Text& target, HANDLE cancel, Text& version, Str c
     if (compareSemVer(remote, current) <= 0) return Current;
     auto assets = release.find("assets");
     if (!assets || assets->kind != Json::Array) return Failed;
-    auto prefix = Text(downloads) + tag + "/";
-    Text name = Text("ParamEx-") + tag + "-windows-x64.exe";
+    auto prefix = Text(downloads).append(tag) + "/";
+    Text name = Text("ParamEx-").append(tag) + "-windows-x64.exe";
     const Json* asset = nullptr;
     if (!findAsset(*assets, name, prefix, asset)) return Failed;
     if (!asset) {

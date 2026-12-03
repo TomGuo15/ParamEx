@@ -1,4 +1,5 @@
 #include "detail.h"
+#include <map>
 
 namespace px {
 using namespace detail;
@@ -26,10 +27,7 @@ Metric outputFit(std::span<const Point> points, const Text& label, bool high, co
         if (!std::isfinite(highX) || p.x > highX) highX = p.x;
     }
     if (fitPoints.size() < 3) { failedReview(m,w); return m; }
-    std::qsort(fitPoints.data(), fitPoints.size(), sizeof(Point), [](const void* a, const void* b) {
-        double x = static_cast<const Point*>(a)->x, y = static_cast<const Point*>(b)->x;
-        return (x > y) - (x < y);
-    });
+    std::ranges::sort(fitPoints, {}, &Point::x);
     size_t distinct = 0;
     double last = noMetric;
     for (auto p : fitPoints) if (p.x != last) { ++distinct; last = p.x; }
@@ -67,7 +65,7 @@ Analysis output(const Sweep& s, std::span<const Override> windows) {
         a.metrics.push_back(metric("gds","Output",noMetric,a.diagnostics.back()));
         return a;
     }
-    FlatMap<double,Vector<Point>> groups;
+    std::map<double,Vector<Point>> groups;
     Vector<double> steps;
     const double fixedGate = parameter(s,"VGS");
     const bool unlabelled = !vg && !std::isfinite(fixedGate);

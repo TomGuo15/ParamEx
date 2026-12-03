@@ -4,8 +4,8 @@ ParamEx is a portable Windows x64 scientific desktop application and CLI for thi
 
 ## Hard Engineering Targets
 
-- **Binary footprint:** Single unpacked x64 `dist\ParamEx.exe` **< 350 KiB** (`358,400` bytes). Zero `.NET`, zero VC++ Redistributable (`libucrt.lib` replaced by inbox `ucrt.lib`), zero WebView2, zero third-party DLLs.
-- **Compile & link discipline:** MSVC `/std:c++20 /O1 /Oi /Os /Ob1 /GL /Gy /Gw /MT /EHs-c- /D_HAS_EXCEPTIONS=0 /GR- /W4 /WX /utf-8 /Zc:throwingNew /Zc:threadSafeInit-` and `/LTCG /OPT:REF /OPT:ICF=10`.
+- **Distribution:** One x64 executable. The build reports its unpacked size and verifies every PE import against the Windows inbox DLL allowlist. Zero `.NET`, zero VC++ Redistributable (`libucrt.lib` replaced by inbox `ucrt.lib`), zero WebView2, zero third-party DLLs.
+- **Compile & link discipline:** MSVC `/std:c++20 /O1 /Oi /Os /Ob1 /GL /Gy /Gw /MT /EHsc /GR- /W4 /WX /utf-8 /Zc:throwingNew /Zc:threadSafeInit-` and `/LTCG /OPT:REF /OPT:ICF=10`.
 - **Performance:** Cold first-frame paint **< 10 ms**; parsing + full cohort extraction of 100 multi-sweep B1500A files **< 5 ms**; interactive fit-window dragging at **120+ Hz** with zero heap churn on steady frames.
 - **Non-destructive transparency:** Invalid files, missing channels, weak fits, and leakage-limited windows stay visible in session state, UI badges, and exported tables with explicit status + diagnostic reason. Nothing is silently dropped.
 
@@ -29,15 +29,15 @@ flowchart TD
     IO --> Core
 ```
 
-`src/core`, `src/io`, and `src/physics` reject Windows headers at compile time. DirectWrite text layout lives in `src/platform`.
+`src/core`, `src/io`, and `src/physics` reject Windows headers at compile time. DirectWrite text layout lives in `src/platform`. The guide generator supplies equation geometry because DirectWrite lacks a TeX layout engine.
 
 ## Layer Responsibilities
 
 ### 1. `src/core` — Zero-Dependency Primitives
-- `Text` owns length-delimited UTF-8 or binary bytes. `Vector<T>` keeps elements contiguous and shares its allocation and growth code across element types. Sorted flat maps preserve deterministic ordering. Parsers and exporters return diagnostics as values.
-- C-locale `binary64` parsing/formatting (`strtod`/`snprintf` or `std::from_chars`/`std::to_chars`), UTF-8/UTF-16 helpers, compact JSON reader/writer preserving round-trip floats and unknown fields.
+- `std::string` owns UTF-8 text and binary buffers. `std::vector` stores ordered samples and `std::map` keeps metadata, ZIP entries and bias groups in key order. Parsers and exporters return diagnostics as values.
+- Locale-independent `binary64` parsing and formatting with `std::from_chars` and `std::to_chars`, UTF-8/UTF-16 helpers, compact JSON reader/writer preserving round-trip floats and unknown fields.
 - Numerics: ordinary least squares (OLS) with $R^2$ and residual variance, through-origin fit, monotone/acquisition-order branch splitting, log-grid linear interpolation, sample median/IQR, sample SD (`ddof = 1`), and geometric standard deviation (`GSD`).
-- Minimal self-contained RFC 1951 raw `DEFLATE` inflater + CRC-32 ZIP directory reader/writer (~350 LOC total) for zero-COM `.xlsx` ingestion and export.
+- Minimal self-contained RFC 1951 raw `DEFLATE` inflater + CRC-32 ZIP directory reader/writer for `.xlsx` ingestion and export. Windows provides no inbox raw DEFLATE ZIP-entry API for this portable layer.
 
 ### 2. `src/io` — Instrument Ingestion & `.paramex` Session
 - **Keysight B1500A EasyEXPERT CSV (primary lab format):**
@@ -70,6 +70,7 @@ flowchart TD
 
 ### 4. `src/platform` & `src/ui` — Modern Direct2D / DirectComposition Studio
 
+- The platform validates UTF-8 paths before constructing native wide `std::filesystem::path` values. Session paths use forward slashes and retain absolute paths across drives or UNC shares.
 - Interactive launches install and forward their arguments to `%LOCALAPPDATA%\Programs\ParamEx\ParamEx.exe`, which owns the Start Menu shortcut and per-user `.paramex` association.
   `--portable`, build checkouts and the batch CLI skip installation. If the per-user home is unavailable, Studio opens in place.
 - Interactive Studio schedules release checks on a cancellable worker separate from measurement I/O. Inbox WinHTTP fetches bounded HTTPS responses from the ParamEx GitHub release. The updater matches the tag and asset URL, then checks the executable's size, PE prefix and BCrypt SHA-256 against the release digest or the exact entry in `SHA256SUMS.txt`. It flushes a sibling `.new` file, renames the running executable to `.old`, and restores it if the final rename fails. Interactive startup cleans up stale siblings. The CLI and preview renderer never schedule checks.

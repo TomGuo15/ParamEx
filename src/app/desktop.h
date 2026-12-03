@@ -1,6 +1,5 @@
 #pragma once
-#include "core/text.h"
-#include "core/vector.h"
+#include "core/types.h"
 namespace px {
 int runStudio(Vector<Text> initial, bool portable, Text& error);
 }

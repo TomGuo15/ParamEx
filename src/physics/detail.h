@@ -17,7 +17,11 @@ inline double parameter(const Sweep& s, const char* key) {
     return parseNumber(found->second,v) ? v : noMetric;
 }
 inline Text gateLabel(double gate) {
-    return "VGS=" + number(gate) + " V";
+    // Saved Output and TLM overrides use this label as their branch identifier.
+    auto label = formatNumber(gate, 15);
+    double parsed;
+    if (!parseNumber(label, parsed) || parsed != gate) label = formatNumber(gate, 17);
+    return "VGS=" + label + " V";
 }
 // Reuse one measured step across drain samples and across devices in a length series.
 inline double gateStep(Vector<double>& steps, double gate) {
@@ -78,6 +82,6 @@ inline void failedReview(Metric& m, const Override* w) {
     if (!validWindow(*w)) m.reason = "Reviewed window requires finite ordered bounds and a reason.";
 }
 inline void invalidRows(Analysis& a, size_t count, const char* kind) {
-    if (count) a.diagnostics.push_back(decimal(count) + " invalid " + kind + " row(s).");
+    if (count) a.diagnostics.push_back(std::to_string(count) + " invalid " + kind + " row(s).");
 }
 } // namespace px::detail

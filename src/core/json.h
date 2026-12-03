@@ -1,7 +1,6 @@
 #pragma once
-#include "core/text.h"
+#include "core/types.h"
 #include <string_view>
-#include "core/vector.h"
 
 namespace px {
 struct Json {

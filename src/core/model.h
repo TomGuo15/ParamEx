@@ -1,8 +1,7 @@
 #pragma once
 #include <limits>
-#include "flat_map.h"
-#include "core/text.h"
-#include "core/vector.h"
+#include <map>
+#include "core/types.h"
 
 namespace px {
 inline constexpr double missing = std::numeric_limits<double>::quiet_NaN();
@@ -15,7 +14,7 @@ struct Column {
 struct Sweep {
     Text name;
     Vector<Column> columns;
-    FlatMap<Text, Text> meta;
+    std::map<Text, Text> meta;
     Vector<Text> diagnostics;
     const Vector<double>* get(Role role) const {
         for (auto& column : columns) if (column.role == role) return &column.values;

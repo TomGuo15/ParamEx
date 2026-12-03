@@ -113,7 +113,7 @@ Text ui::middle(DirectWriteMeasurer& measure, Str name, float width, float size,
         size_t left = (keep + 1) / 2, right = name.size() - keep / 2;
         while (left && (static_cast<unsigned char>(name[left]) & 0xc0) == 0x80) --left;
         while (right < name.size() && (static_cast<unsigned char>(name[right]) & 0xc0) == 0x80) ++right;
-        return Text(name.substr(0, left)) + "…" + name.substr(right);
+        return Text(name.substr(0, left)).append("…").append(name.substr(right));
     };
     size_t low = 0, high = name.size() - 1;
     while (low < high) {
@@ -214,7 +214,7 @@ void Studio::Impl::rail(Workspace& w) {
     auto r = s.layout.rail;
     box(r, bg);
     const float x = 8, ww = r.w - 16;
-    label({14, r.y + 13, ww - 60, 20}, "Devices · " + decimal(devices.size()) + " loaded", {12, muted, true});
+    label({14, r.y + 13, ww - 60, 20}, "Devices · " + std::to_string(devices.size()) + " loaded", {12, muted, true});
     link(itemRect(r, {8, 6, 42, 28}, true), "Clear", w.session.cohorts.empty() ? Act::none : Act::clear);
     const float top = r.y + 44, rowH = 34;
     const float bottom = r.y + r.h - (s.message.empty() ? 4 : 50);
@@ -282,7 +282,7 @@ void Studio::Impl::rail(Workspace& w) {
             right -= bad ? 36 : 32;
             badge({right, y + 7, 40, 18}, bad ? State::warn : State::ok);
             R title{x + 35, y + 7, right - (x + 35) - 4, 20};
-            name.append(" · ").append(decimal(lengths)).append(" lengths");
+            name.append(" · ").append(std::to_string(lengths)).append(" lengths");
             label(title, middle(measure, name, title.w, 12, true), {12, primary, true});
             continue;
         }

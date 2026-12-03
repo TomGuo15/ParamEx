@@ -2,7 +2,6 @@
 #include "graphics.h"
 #include "dwrite_measurer.h"
 #include <dwrite.h>
-#include <algorithm>
 #include <cmath>
 
 namespace px {

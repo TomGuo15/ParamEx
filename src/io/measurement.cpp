@@ -329,8 +329,8 @@ struct Columns {
     void finish(Sweep& s) const {
         for (size_t i = 0; i < s.columns.size(); ++i) {
             const auto& b = indices[i];
-            if (b.bad) s.diagnostics.push_back(s.columns[i].label + ": " + decimal(b.bad) +
-                " missing or non-finite value(s), first at row " + decimal(b.firstBad));
+            if (b.bad) s.diagnostics.push_back(s.columns[i].label + ": " + std::to_string(b.bad) +
+                " missing or non-finite value(s), first at row " + std::to_string(b.firstBad));
         }
         if (!s.columns.empty() && s.columns.front().values.empty()) s.diagnostics.emplace_back("Header has no data rows");
     }
@@ -351,7 +351,7 @@ Vector<Sweep> textSweeps(View bytes, View filename, const Text& ext,Text& error)
         if (!sweeps.empty()) columns.finish(sweeps.back());
         const Text title = name;
         for (size_t n = 2; std::any_of(sweeps.begin(),sweeps.end(),[&](auto& s){return s.name == name;}); ++n)
-            name = title+" ["+decimal(n)+"]";
+            name = title+" ["+std::to_string(n)+"]";
         sweeps.emplace_back();
         sweeps.back().name = std::move(name);
         sweeps.back().meta = setup.finish();
@@ -372,7 +372,7 @@ Vector<Sweep> textSweeps(View bytes, View filename, const Text& ext,Text& error)
                 setup.add(row);
             } else if (same(tag,"DataName")) {
                 auto title = setup.meta.find("SetupTitle");
-                auto& s = add(title != setup.meta.end() ? title->second : "Sweep "+decimal(sweeps.size()+1));
+                auto& s = add(title != setup.meta.end() ? title->second : "Sweep "+std::to_string(sweeps.size()+1));
                 pending = false;
                 data = true;
                 Text headerError;

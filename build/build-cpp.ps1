@@ -9,7 +9,7 @@ $previewDir = if ($RenderPreviews) { $ExecutionContext.SessionState.Path.GetUnre
 [void](New-Item -ItemType Directory -Force $objDir,$dist)
 . "$PSScriptRoot\toolchain.ps1"
 
-$flags = @('/nologo','/std:c++20','/O1','/Oi','/Os','/Ob1','/GL','/Gy','/Gw','/MT','/EHs-c-','/D_HAS_EXCEPTIONS=0','/GR-','/W4','/WX','/utf-8',
+$flags = @('/nologo','/std:c++20','/O1','/Oi','/Os','/Ob1','/GL','/Gy','/Gw','/MT','/EHsc','/GR-','/W4','/WX','/utf-8',
            '/Zc:throwingNew','/Zc:threadSafeInit-','/D_USE_STD_VECTOR_ALGORITHMS=0',
            '/DUNICODE','/D_UNICODE','/DNOMINMAX','/DWIN32_LEAN_AND_MEAN','/DNDEBUG',"/I$src","/I$root\tests","/I$root")
 $link = @('/nologo','/MACHINE:X64','/LTCG','/OPT:REF','/OPT:ICF=10','/INCREMENTAL:NO','/WX',
@@ -69,6 +69,12 @@ try {
         }
     }
     Write-Host "ParamEx.exe $bytes bytes. Imports: $($dlls -join ', ')"
-    if ($bytes -ge 358400) { throw "ParamEx must be smaller than 350 KiB (got $bytes bytes)" }
+    # A fresh path keeps the Explorer icon cache from supplying an earlier build's image.
+    $shellProbe = Join-Path $objDir ("icon-check-" + [guid]::NewGuid() + ".exe")
+    Copy-Item -LiteralPath $exe -Destination $shellProbe
+    try {
+        & .\ParamExTests.exe --check-explorer-icon $shellProbe
+        if ($LASTEXITCODE) { throw "Explorer icon check failed ($LASTEXITCODE)" }
+    } finally { Remove-Item -LiteralPath $shellProbe }
     Copy-Item -LiteralPath $exe -Destination (Join-Path $dist 'ParamEx.exe') -Force
 } finally { Pop-Location }

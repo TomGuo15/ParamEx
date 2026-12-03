@@ -214,6 +214,11 @@ void outputTests() {
     CHECK(near(result(a,"Ron","VGS=-2 V").value,500));
     CHECK(near(result(a,"VA","VGS=-1 V").value,10));
     CHECK(near(result(a,"lambda","VGS=-1 V").value,.1));
+    auto legacy = s;
+    legacy.columns.erase(legacy.columns.begin());
+    legacy.meta["VGS"] = "0.0001";
+    rev.branch = "VGS=0.0001 V";
+    CHECK(result(output(legacy,{&rev,1}),"gds",rev.branch).status == "Reviewed");
     for (size_t i = 0; i < s.columns[1].values.size(); ++i)
         if (s.columns[1].values[i] < -.5) s.columns[2].values[i] = -2e-4;
     const auto flat = output(s);

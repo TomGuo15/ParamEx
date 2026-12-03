@@ -6,59 +6,22 @@
 #include <cmath>
 using namespace px;
 
-namespace {
-struct Tracked {
-    static inline int living = 0;
-    int value;
-    explicit Tracked(int v) : value(v) { ++living; }
-    Tracked(const Tracked& other) : Tracked(other.value) {}
-    Tracked(Tracked&& other) noexcept : Tracked(std::exchange(other.value,-1)) {}
-    Tracked& operator=(Tracked&& other) noexcept {
-        value = other.value;
-        other.value = -1;
-        return *this;
-    }
-    ~Tracked() { --living; }
-};
-void test_storage() {
-    std::string expected(40,'x');
-    expected[20] = '\0';
-    Text value(expected);
-    value.append(std::string_view(value).substr(12,23)); // Overlapping data survives a capacity increase.
-    expected += expected.substr(12,23);
-    CHECK(std::string_view(value) == expected && value.c_str()[value.size()] == '\0');
-    value.assign(std::string_view(value).substr(19,4));
-    Text moved = std::move(value);
-    CHECK(std::string_view(moved) == expected.substr(19,4) && value.empty() && *value.c_str() == '\0');
-    value.push_back('z');
-    CHECK(value == "z" && moved.size() == 4);
-
-    {
-        Vector<Tracked> rows;
-        rows.emplace_back(7);
-        rows.push_back(rows.front());
-        rows.front().value = 3;
-        rows.insert(rows.begin()+1,rows.back());
-        rows.erase(rows.begin(),rows.begin());
-        CHECK(Tracked::living == 3 && rows[0].value == 3 && rows[1].value == 7 && rows[2].value == 7);
-        Vector<Tracked> copy = rows;
-        rows.erase(rows.begin(),rows.begin()+2);
-        auto transferred = std::move(copy);
-        CHECK(Tracked::living == 4 && copy.empty() && transferred.front().value == 3 && rows.front().value == 7);
-        rows.clear();
-        CHECK(Tracked::living == 3);
-    }
-    CHECK(Tracked::living == 0);
-}
-}
-
 void test_core() {
-    test_storage();
     px::Text error;
     double d=0;
     CHECK(parseNumber("  +1.2345678901234567 \n",d) && d==1.2345678901234567);
     CHECK(parseNumber(number(d),d) && d==1.2345678901234567);
     CHECK(!parseNumber("1,5",d) && !parseNumber("nan",d) && !parseNumber("1e309",d));
+    CHECK(parseNumber("\t+.5E+1\r",d) && d==5);
+    for (auto bad : {"+", "+-1", "++1", " + 1", "1e", "1x", "0x1p2", "inf", "-1e-999"}) {
+        CHECK(!parseNumber(bad,d) && d==5);
+    }
+    for (double v : {std::numeric_limits<double>::denorm_min(), std::numeric_limits<double>::max(),
+                     std::nextafter(1.0,2.0), -0.0}) {
+        CHECK(parseNumber(number(v),d) && d==v && std::signbit(d)==std::signbit(v));
+    }
+    CHECK(number(0.30000000000000004)=="0.30000000000000004");
+    CHECK(formatNumber(12.3456,4)=="12.35");
     px::Vector<Point> xy={{1,3},{2,5},{3,7}};
     auto fit=regress(xy);
     CHECK(fit.slope==2 && fit.intercept==1 && fit.r2==1 && fit.variance==0);

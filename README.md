@@ -1,6 +1,6 @@
 # ParamEx 2.1
 
-ParamEx is a Windows 10/11 x64 desktop studio and batch extractor for thin-film transistor, contact-resistance and dielectric measurements. The native C++20 executable uses Direct2D, DirectWrite and DirectComposition and needs only Windows inbox DLLs. The unpacked `dist\ParamEx.exe` has a strict **350 KiB** size limit.
+ParamEx is a Windows 10/11 x64 desktop studio and batch extractor for thin-film transistor, contact-resistance and dielectric measurements. The native C++20 executable uses Direct2D, DirectWrite and DirectComposition and needs only Windows inbox DLLs.
 
 ## From instrument export to results
 
@@ -51,4 +51,4 @@ powershell -ExecutionPolicy Bypass -File build\build-cpp.ps1
 powershell -ExecutionPolicy Bypass -File build\build-cpp.ps1 -RenderPreviews obj\previews
 ```
 
-Both commands compile with `/W4 /WX`, run the native tests, check PE imports and enforce the unpacked executable limit of 350 KiB. The second also writes eight deterministic Studio previews at 192 DPI covering Transfer, Output, TLM, compact C–f/Transfer layouts, and the three Technical Guide pages.
+Both commands compile with `/W4 /WX`, run the native tests, verify Windows inbox PE imports and the linked Explorer icon, and report the unpacked executable size. The second also writes eight deterministic Studio previews at 192 DPI covering Transfer, Output, TLM, compact C–f/Transfer layouts, and the three Technical Guide pages.

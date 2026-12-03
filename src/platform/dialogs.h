@@ -1,6 +1,5 @@
 #pragma once
-#include "core/text.h"
-#include "core/vector.h"
+#include "core/types.h"
 
 struct HWND__;
 namespace px {

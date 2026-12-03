@@ -1,4 +1,5 @@
 #include "studio_impl.h"
+#include <cstdio>
 
 namespace px {
 using namespace ui;
@@ -39,7 +40,7 @@ Text fmt(double v, int precision, bool zeros) {
         }
         suffix = " × 10";
         constexpr const char* digits[] = {"⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"};
-        for (char c : decimal(exp)) suffix += c == '-' ? "⁻" : digits[c - '0'];
+        for (char c : std::to_string(exp)) suffix += c == '-' ? "⁻" : digits[c - '0'];
     }
     Text out(v < 0 ? "−" : "");
     auto mantissa = formatNumber(a, precision);
@@ -53,7 +54,7 @@ Text fmt(double v, int precision, bool zeros) {
     if (mantissa.find('e') != Text::npos) {
         // %g changes 1000 to 1e+03 at three significant digits. Keep the rounded value in decimal.
         double rounded;
-        if (parseNumber(mantissa, rounded)) mantissa = decimal(static_cast<long long>(rounded));
+        if (parseNumber(mantissa, rounded)) mantissa = std::to_string(static_cast<long long>(rounded));
     }
     return out.append(mantissa).append(suffix);
 }
@@ -69,7 +70,7 @@ Text quality(double r2) {
     return buf;
 }
 Text branchName(Str raw) {
-    Str suffix;
+    const char* suffix = "";
     Str bias = raw;
     if (bias.ends_with(" (-VD)") || bias.ends_with(" (+VD)")) {
         suffix = bias.ends_with(" (-VD)") ? " (−V_{D})" : " (+V_{D})";
@@ -83,7 +84,7 @@ Text branchName(Str raw) {
     return Text(raw);
 }
 Text pairName(size_t branchIndex) {
-    return branchIndex < 2 ? Text("Pair") : "Pair " + decimal(branchIndex / 2 + 1);
+    return branchIndex < 2 ? Text("Pair") : "Pair " + std::to_string(branchIndex / 2 + 1);
 }
 Text diagnosticText(Str raw) {
     constexpr std::pair<Str, Str> labels[] = {

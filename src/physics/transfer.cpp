@@ -101,7 +101,7 @@ Metric threshold(std::span<const Point> amps, const Text& branch, bool linear, d
             for (size_t i = 0; i + n <= run.size(); ++i) consider(run.subspan(i, n));
     });
     if (!candidates.empty()) {
-        auto best = candidates.begin();
+        const auto* best = &candidates.front();
         double bestScore = 0;
         for (auto& c : candidates) {
             const double score = c.r2 + .003 * ((c.span - minSpan) / std::max(maxSpan - minSpan, 1e-12));
@@ -148,7 +148,7 @@ Metric subthreshold(std::span<const Point> amps, std::span<const Point> leakage,
         Vector<double> logs;
         for (auto p : eligible) if (std::isfinite(p.y)) logs.push_back(p.y);
         if (!logs.empty()) {
-            sortValues(logs);
+            std::ranges::sort(logs);
             const size_t n = std::max<size_t>(1, logs.size()/4);
             floor = .5 + std::min((logs[(n-1)/2] + logs[n/2])/2, std::log10(.05 * on));
         }
@@ -320,7 +320,7 @@ Analysis transfer(const Sweep& s, const Geometry& g, std::span<const Override> w
             if (ig) leakage.push_back({x,std::abs(cell(ig,i))});
         }
         Text label = branches.size() % 2 == 0 ? "Forward" : "Reverse";
-        if (branches.size() >= 2) label += " " + decimal(1 + branches.size()/2);
+        if (branches.size() >= 2) label += " " + std::to_string(1 + branches.size()/2);
         a.metrics.push_back(metric("direction", label, static_cast<double>(direction)));
         branches.push_back(branchMetrics(a, std::move(amps), std::move(leakage), std::move(label), g,
                                          bias, s.get(Role::VD) || s.meta.contains("VDS"), windows, leakageFactor));
@@ -354,7 +354,7 @@ Analysis transfer(const Sweep& s, const Geometry& g, std::span<const Override> w
             if (std::isfinite(d)) delta.push_back(d);
         }
         const bool complete = delta.size() == 31;
-        a.metrics.push_back(metric("DeltaVT", i == 1 ? "Pair" : "Pair " + decimal(1 + i/2),
+        a.metrics.push_back(metric("DeltaVT", i == 1 ? "Pair" : "Pair " + std::to_string(1 + i/2),
             complete ? quantile(delta,.5) : noMetric, complete ? "" : "Branches lack continuous common log-current coverage."));
     }
     return a;

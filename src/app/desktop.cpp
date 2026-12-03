@@ -286,7 +286,7 @@ struct Desktop {
             studio.selected = 0;
             studio.cancel();
             studio.invalidate();
-            report(decimal(data.results.size()) + " measurement and group records loaded");
+            report(std::to_string(data.results.size()) + " measurement and group records loaded");
         } else if (done->action != Action::loadFiles) {
             if (done->action == Action::save) sessionTitle(done->paths.front());
             report("Saved " + fileName(done->paths.front()));

@@ -5,7 +5,6 @@
 #include "platform/dwrite_measurer.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 
 namespace px {
 namespace ui {

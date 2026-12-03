@@ -10,11 +10,17 @@ void test_tables();
 void test_extraction();
 void test_studio();
 void render_previews(const std::filesystem::path&);
+void checkExplorerIcon(const wchar_t* executable);
 
 int wmain(int argc,wchar_t** argv) {
     if (argc==3 && std::wstring_view(argv[1])==L"--render-previews") {
         render_previews(argv[2]);
         std::puts("PASS 8 Studio previews at 192 DPI");
+        return 0;
+    }
+    if (argc==3 && std::wstring_view(argv[1])==L"--check-explorer-icon") {
+        checkExplorerIcon(argv[2]);
+        std::puts("PASS Explorer 256x256 icon with visible bounds [2,2..253,253]");
         return 0;
     }
     if (argc!=1) return 1;

@@ -1,7 +1,7 @@
 #include "tables.h"
 #include <algorithm>
-#include <cstdlib>
 #include <cmath>
+#include <tuple>
 
 namespace px {
 namespace {
@@ -54,21 +54,14 @@ auto findQuantity(Vector<Quantity>& columns,std::string_view key) {
         return q.key<k;
     });
 }
-int compareCondition(const DeviceAverage& a,const DeviceAverage& b) {
-    if (int c=a.result->family.compare(b.result->family)) return c;
-    if (int c=a.result->condition.compare(b.result->condition)) return c;
-    return a.metric->branch.compare(b.metric->branch);
+auto groupKey(const DeviceAverage& row) {
+    const auto& r = *row.result;
+    return std::tie(r.cohort, r.family, r.condition, row.metric->branch);
 }
-int compareGroup(const DeviceAverage& a,const DeviceAverage& b) {
-    if (int c=a.result->cohort.compare(b.result->cohort)) return c;
-    return compareCondition(a,b);
-}
-int compareDevice(const DeviceAverage& a,const DeviceAverage& b) {
-    if (int c=compareCondition(a,b)) return c;
-    if (int c=a.metric->key.compare(b.metric->key)) return c;
-    if (int c=a.result->cohort.compare(b.result->cohort)) return c;
-    if (int c=a.result->substrate.compare(b.result->substrate)) return c;
-    return a.result->device.compare(b.result->device);
+auto deviceKey(const DeviceAverage& row) {
+    const auto& r = *row.result;
+    const auto& m = *row.metric;
+    return std::tie(r.family, r.condition, m.branch, m.key, r.cohort, r.substrate, r.device);
 }
 }
 
@@ -76,10 +69,7 @@ Vector<DeviceAverage> deviceAverages(std::span<const Result> results) {
     Vector<DeviceAverage> rows;
     for (const auto& r:results) for (const auto& m:r.analysis.metrics)
         if (!internalMetric(m.key)) rows.push_back({&r,&m,m.status=="Err" ? missing : m.value});
-    if (rows.empty()) return rows;
-    std::qsort(rows.data(),rows.size(),sizeof(DeviceAverage),[](const void* a,const void* b) {
-        return compareDevice(*static_cast<const DeviceAverage*>(a),*static_cast<const DeviceAverage*>(b));
-    });
+    std::ranges::sort(rows, {}, deviceKey);
     size_t written=0;
     for (size_t i=0;i<rows.size();) {
         auto row=rows[i];
@@ -88,7 +78,7 @@ Vector<DeviceAverage> deviceAverages(std::span<const Result> results) {
         do {
             const double value=rows[i++].value;
             if (std::isfinite(value)) average+=(value-average)/++n;
-        } while (i<rows.size() && compareDevice(row,rows[i])==0);
+        } while (i<rows.size() && deviceKey(row)==deviceKey(rows[i]));
         row.value=n ? average : missing;
         rows[written++]=row;
     }
@@ -149,11 +139,8 @@ Vector<Sheet> resultTables(std::span<const Result> results) {
         }
     }
     auto devices=deviceAverages(results);
-    if (!devices.empty()) std::qsort(devices.data(),devices.size(),sizeof(DeviceAverage),[](const void* a,const void* b) {
-        const auto& l=*static_cast<const DeviceAverage*>(a);
-        const auto& r=*static_cast<const DeviceAverage*>(b);
-        if (int c=compareGroup(l,r)) return c;
-        return l.metric->key.compare(r.metric->key);
+    std::ranges::sort(devices, {}, [](const DeviceAverage& row) {
+        return std::tuple_cat(groupKey(row), std::tie(row.metric->key));
     });
     for (size_t i=0;i<devices.size();) {
         const auto& group=devices[i];
@@ -163,7 +150,7 @@ Vector<Sheet> resultTables(std::span<const Result> results) {
         for (auto& q:quantities) {
             if (internalMetric(q.key)) continue;
             Vector<double> perDevice;
-            while (i<devices.size() && compareGroup(group,devices[i])==0 && devices[i].metric->key==q.key)
+            while (i<devices.size() && groupKey(group)==groupKey(devices[i]) && devices[i].metric->key==q.key)
                 perDevice.push_back(devices[i++].value);
             auto s=summarize(q.key,perDevice);
             row.push_back(numericCell(s.mean*q.unit.factor)); row.push_back(numericCell(s.sd*q.unit.factor));

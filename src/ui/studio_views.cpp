@@ -34,7 +34,7 @@ void Studio::Impl::header(Workspace& w) {
             box(r, white, 5);
         else if (r.contains(pointerX, pointerY))
             add(Mark::fill, r, 0x1affffff, 5);
-        auto count = decimal(counts[i]);
+        auto count = std::to_string(counts[i]);
         float nameW = measure.advance(names[i], 12, true), countW = measure.advance(count, 10);
         float nameX = r.x + (r.w - nameW - 4 - countW) / 2;
         add(Mark::text, {nameX, r.y + 4, nameW, 20}, active ? colors[primary] : 0xbeffffff, 12, 1, names[i]);

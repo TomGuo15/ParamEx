@@ -1,5 +1,5 @@
 #pragma once
-#include "core/text.h"
+#include "core/types.h"
 #include <memory>
 
 struct IDWriteTextLayout;
