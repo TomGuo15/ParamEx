@@ -29,10 +29,9 @@ Text formatNumber(double value, int significantDigits) {
 }
 
 Text number(double value) {
-    if (!std::isfinite(value)) return {};
-    char buf[32];
-    auto result = std::to_chars(buf, buf + sizeof buf, value);
-    return result.ec == std::errc{} ? Text(buf, result.ptr) : Text{};
+    auto text = formatNumber(value, 15);
+    double parsed;
+    return parseNumber(text, parsed) && parsed == value ? text : formatNumber(value, 17);
 }
 
 Text number(double value,Text& error) {

@@ -194,6 +194,7 @@ PublicationLock::PublicationLock(const Text& directory,Text& error) : handle(INV
     if (handle==INVALID_HANDLE_VALUE) fail("Cannot lock output directory",directory,error);
 }
 PublicationLock::~PublicationLock() { if (handle!=INVALID_HANDLE_VALUE) CloseHandle(handle); }
+// Only called on staging directories created by createStagingDirectory under PublicationLock.
 bool discardStaging(const Text& dir, Text& error) {
     auto native = nativePath(dir, error);
     if (!error.empty()) return false;

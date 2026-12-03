@@ -18,10 +18,7 @@ inline double parameter(const Sweep& s, const char* key) {
 }
 inline Text gateLabel(double gate) {
     // Saved Output and TLM overrides use this label as their branch identifier.
-    auto label = formatNumber(gate, 15);
-    double parsed;
-    if (!parseNumber(label, parsed) || parsed != gate) label = formatNumber(gate, 17);
-    return "VGS=" + label + " V";
+    return "VGS=" + number(gate) + " V";
 }
 // Reuse one measured step across drain samples and across devices in a length series.
 inline double gateStep(Vector<double>& steps, double gate) {

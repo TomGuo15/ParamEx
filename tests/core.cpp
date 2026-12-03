@@ -46,6 +46,7 @@ void test_core() {
     CHECK(number(d)=="12.5" && formatNumber(d,3)=="12.5");
     CHECK(std::setlocale(LC_NUMERIC,previousLocale.c_str()));
     CHECK(number(0.30000000000000004)=="0.30000000000000004");
+    CHECK(number(0.0001)=="0.0001" && number(100000)=="100000");
     CHECK(formatNumber(12.3456,4)=="12.35");
     px::Vector<Point> xy={{1,3},{2,5},{3,7}};
     auto fit=regress(xy);
