@@ -15,6 +15,14 @@ double fixedDrain(const Sweep& s) {
 }
 
 namespace {
+size_t nthDistinctVoltage(std::span<const Point> points, size_t n) {
+    // Each finite run within a branch is monotone, with repeats in adjacent samples.
+    if (points.size() >= n)
+        for (size_t i = 0; i < points.size(); ++i)
+            if ((i == 0 || points[i].x != points[i - 1].x) && --n == 0) return i;
+    return points.size();
+}
+
 // Physically eligible points must form one contiguous measured interval.
 // A failed row or a leakage crossing splits the candidate rather than bridging it.
 template<class Accept>
@@ -60,7 +68,7 @@ Metric threshold(std::span<const Point> amps, const Text& branch, bool linear, d
     bool sawKink = false, sawSmooth = false;
     const auto thresholdVoltage = [&](const Fit& f) { return -f.intercept / f.slope - (linear ? polarity * bias / 2 : 0); };
     auto consider = [&](std::span<const Point> pts) {
-        if (pts.size() < 3) return;
+        if (nthDistinctVoltage(pts,3) == pts.size()) return;
         const auto f = regress(pts);
         if (!(f.slope * polarity > 0)) return;
         const double limit = thresholdVoltage(f);
@@ -124,13 +132,13 @@ Metric subthreshold(std::span<const Point> amps, std::span<const Point> leakage,
                     int polarity, double factor, const Text& branch, const Override* w) {
     Metric ss = metric("SS", branch, noMetric, "No eligible subthreshold window clears the leakage, span and linearity gates.");
     Vector<Point> eligible(amps.begin(), amps.end());
-    for (auto& p : eligible) p.y = positive(p.y) ? std::log10(p.y) : noMetric;
+    for (auto& p : eligible) p.y = std::isfinite(p.x) && positive(p.y) ? std::log10(p.y) : noMetric;
     auto clearsFloor = [&](size_t i) {
         return positive(factor) && amps[i].y >= factor * (leakage.empty() ? amps[off].y : leakage[i].y);
     };
     if (w) {
         intervals(eligible, w, [&](std::span<const Point> pts) {
-            if (pts.size() < 3 || std::abs(pts.back().x - pts.front().x) <= 1e-9) return;
+            if (nthDistinctVoltage(pts,3) == pts.size() || std::abs(pts.back().x - pts.front().x) <= 1e-9) return;
             const auto fit = regress(pts);
             if (!(fit.slope * polarity > 0)) return;
             ss.value = 1000 / std::abs(fit.slope);
@@ -182,10 +190,12 @@ Metric subthreshold(std::span<const Point> amps, std::span<const Point> leakage,
             };
             intervals(masked, nullptr, [&](std::span<const Point> run) {
                 for (size_t i = 0; i + 3 < run.size(); ++i) {
-                    size_t end = i + 3;
+                    const size_t firstEnd = i + nthDistinctVoltage(run.subspan(i),4);
+                    if (firstEnd == run.size()) break;
+                    size_t end = firstEnd;
                     while (end + 1 < run.size() && std::abs(run[end].y - run[i].y) < decades) ++end;
                     const size_t limit = std::min(run.size(), std::max(i + 8, end + 3));
-                    for (size_t k = i + 4; k <= limit; ++k) consider(run.subspan(i, k - i));
+                    for (size_t k = firstEnd + 1; k <= limit; ++k) consider(run.subspan(i, k - i));
                 }
             });
             if (std::isfinite(ss.value)) {
@@ -270,9 +280,10 @@ TurnOn branchMetrics(Analysis& a, Vector<Point> amps, Vector<Point> leakage, Tex
     double von = noMetric;
     for (size_t i = off;; on > off ? ++i : --i) {
         auto p = amps[i];
-        if (!std::isfinite(von) && positive(minI) && positive(factor) && p.y >= factor * minI &&
+        const bool valid = std::isfinite(p.x) && positive(p.y);
+        if (valid && !std::isfinite(von) && positive(minI) && positive(factor) && p.y >= factor * minI &&
             (leakage.empty() || p.y >= factor * leakage[i].y)) von = p.x;
-        turn.logId.push_back({p.x, positive(p.y) ? std::log10(p.y) : noMetric});
+        turn.logId.push_back({p.x, valid ? std::log10(p.y) : noMetric});
         if (i == on) break;
     }
     a.metrics.push_back(metric("Von", label, von, std::isfinite(von) ? "" : "No resolved turn-on crossing."));
@@ -280,16 +291,17 @@ TurnOn branchMetrics(Analysis& a, Vector<Point> amps, Vector<Point> leakage, Tex
     for (size_t i = 0; i < amps.size(); ++i) {
         const auto left = amps[i ? i-1 : i], right = amps[(std::min)(amps.size()-1, i+1)];
         const double dx = right.x - left.x;
-        bool valid = std::isfinite(amps[i].x) && std::isfinite(amps[i].y) && dx != 0;
+        const bool valid = std::isfinite(amps[i].x) && std::isfinite(amps[i].y) &&
+            std::isfinite(left.y) && std::isfinite(right.y) && std::isfinite(dx) && dx != 0;
         const double slope = valid ? std::abs((right.y-left.y)/dx) : noMetric;
         gm.points.push_back({amps[i].x, slope});
-        const double ds = (std::sqrt(right.y)-std::sqrt(left.y))/dx;
+        const double ds = valid ? (std::sqrt(right.y)-std::sqrt(left.y))/dx : noMetric;
         const double overdrive = polarity * (amps[i].x - vt.value);
         bool inRegime = positive(overdrive) && (linear ? bias <= .25 * overdrive : (!drainRecorded || bias >= overdrive));
         mobility.points.push_back({amps[i].x, valid && inRegime ? (linear ? slope/(gain*bias) : 2*ds*ds/gain) : noMetric});
-        const double logSpan = std::log10(right.y) - std::log10(left.y);
-        localSS.points.push_back({amps[i].x, valid && positive(left.y) && positive(right.y) && logSpan != 0 ?
-                                                  std::abs(1000*dx/logSpan) : noMetric});
+        const double logSpan = valid && positive(amps[i].y) && positive(left.y) && positive(right.y) ?
+            std::log10(right.y) - std::log10(left.y) : noMetric;
+        localSS.points.push_back({amps[i].x, std::isfinite(logSpan) && logSpan != 0 ? std::abs(1000*dx/logSpan) : noMetric});
     }
     a.curves.push_back(std::move(gm));
     a.curves.push_back(std::move(mobility));

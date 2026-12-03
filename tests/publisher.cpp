@@ -81,6 +81,7 @@ static void test_paths() {
     CHECK(fileName(R"(C:\試料\run.csv)")=="run.csv");
     CHECK(relativePath("C:/Å/試料/run.csv","c:/å/Archive",error)=="../試料/run.csv");
     CHECK(relativePath("D:/試料/run.csv","C:/lab",error)=="D:/試料/run.csv");
+    CHECK(relativePath("C:/a/b.csv","D:/x/y",error)=="C:/a/b.csv" && error.empty());
     CHECK(relativePath("//server/data/run.csv","//SERVER/archive",error)=="//server/data/run.csv");
     CHECK(relativePath("//server/data/run.csv","//SERVER/Data",error)=="run.csv");
     CHECK(relativePath("C:/lab","C:/lab",error)=="." && error.empty());
@@ -108,6 +109,39 @@ void test_extraction() {
     auto invalidPath=base+"/cap.csv"+'\0'+"suffix";
     CHECK(readBytes(invalidPath,error).empty() && error=="Embedded NUL in Windows text");
     error.clear();
+    const auto dataDir=base+"/曲線 café";
+    const auto capFile=dataDir+"/capacité 測定.csv";
+    CHECK(makeDirectory(dataDir,error));
+    const auto original=read(base+"/cap.csv");
+    CHECK(writeBytes(capFile,original,error) && read(capFile)==original);
+    CHECK(listFiles(dataDir,error)==Vector<Text>{capFile} && error.empty());
+    for (const Text& suffix : {Text("\0suffix",7), Text("\xc0\xaf"), Text("\xed\xa0\x80"), Text("\xff")}) {
+        const auto bad=capFile+suffix;
+        const std::string_view reason=suffix.front()=='\0' ? "Embedded NUL in Windows text" : invalidUnicode;
+        CHECK(readBytes(bad,error).empty() && error==reason);
+        error.clear();
+        CHECK(!writeBytes(bad,"must never reach the valid path",error) && error==reason);
+        error.clear();
+        CHECK(listFiles(bad,error).empty() && error==reason);
+        error.clear();
+        CHECK(relativePath(bad,base,error).empty() && error==reason);
+        error.clear();
+        CHECK(relativePath(capFile,bad,error).empty() && error==reason);
+        error.clear();
+        CHECK(read(capFile)==original);
+    }
+    Workspace unicode;
+    CHECK(unicode.load({&capFile,1},error) && unicode.results.size()==1);
+    const auto reviewDir=base+"/séance 保存";
+    const auto reviewFile=reviewDir+"/revue 曲線.paramex";
+    CHECK(makeDirectory(reviewDir,error) && unicode.save(reviewFile,error));
+    const auto unicodeSession=readSession(read(reviewFile),error);
+    CHECK(error.empty() && unicodeSession.cohorts.at(0).substrates.at(0).devices.at(0).files.at(0).path ==
+          "../曲線 café/capacité 測定.csv");
+    Workspace unicodeRestored;
+    CHECK(unicodeRestored.load({&reviewFile,1},error) && unicodeRestored.results.size()==1);
+    CHECK(joinPath(reviewDir,unicodeRestored.results.front().source,error)==capFile && error.empty());
+    CHECK(unicodeRestored.matchesSavedSession(reviewFile));
     px::Text transferCsv="VDS,-20\nVG,ID,IG\n";
     for (int i=-12;i<=20;++i) {
         double t=.5*i;

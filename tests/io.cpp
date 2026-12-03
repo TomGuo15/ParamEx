@@ -64,6 +64,14 @@ void test_io() {
     CHECK(blocks[0].diagnostics.back() == "L inferred from path");
     CHECK(blocks[1].meta.at("VDS") == "-2" && !blocks[1].meta.contains("frequency_Hz"));
     CHECK(blocks[1].get(Role::F)->at(0) == 2000 && blocks[1].get(Role::C)->at(0) == 3e-12);
+    const auto currents = readMeasurement("曲線.csv",
+        "Vg,ID [kA],IG\n0,NaN,1e-12\n1,+inf,1e-12\n2,-inf,1e-12\n3,1e308,1e-12\n4,0,1e-12\n5,-1e-9,1e-12\n",error);
+    CHECK(error.empty() && currents.size() == 1);
+    const auto& amps = *currents.front().get(Role::ID);
+    CHECK(amps.size() == 6 && amps[4] == 0 && amps[5] == -1e-9*1000.);
+    for (size_t i = 0; i < 4; ++i) CHECK(std::isnan(amps[i]));
+    CHECK(currents.front().diagnostics.size() == 1 &&
+          currents.front().diagnostics.front() == "ID [kA]: 4 missing or non-finite value(s), first at row 2");
     px::Text realistic = "SetupTitle,IdVg\nPrimitiveTest,Classic\n"
         "TestParameter, Channel.VName, VG, VD, VS\nTestParameter, Measurement.Bias.Source, 0, -20, 0\n"
         "MetaData,Timestamp,2026-01-01\nMetaData,Width,5furlongs\nAnalysisSetup,Default\n"

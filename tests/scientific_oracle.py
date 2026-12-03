@@ -321,16 +321,23 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--exe", type=Path, default=Path("dist/ParamEx.exe"))
     args = parser.parse_args()
-    root = args.output.resolve()
+    root = args.output.resolve() / "courbes 曲線"
     root.mkdir(parents=True, exist_ok=True)
     session, *data = fixture(root)
     out = root / "bundle"
     command = [args.exe.resolve(), "--extract"]
     run = subprocess.run([*command, session, "--out", out], capture_output=True, timeout=90)
     assert run.returncode == 2 and b"Diagnostics.csv" in run.stderr and b"Published " in run.stdout, run
-    cap = root / "healthy.csv"
+    cap = root / "capacité 測定.csv"
     easyexpert(cap, ("C-V", {"Area [mm²]": .01}, ("VG", "C [pF]"), [(i, 4) for i in range(5)]))
-    run = subprocess.run([*command, cap, "--out", root / "healthy"], capture_output=True, timeout=90)
+    healthy = root / "résultats 健全"
+    run = subprocess.run([*command, cap, "--out", healthy], capture_output=True, timeout=90)
+    assert run.returncode == 0 and not run.stderr and b"Published 1 " in run.stdout, run
+    saved = json.loads((healthy / "session.paramex").read_text(encoding="utf-8"))
+    files = saved["cohorts"][0]["substrates"][0]["devices"][0]["files"]
+    assert files[0]["path"] == f"../{cap.name}", files
+    run = subprocess.run([*command, healthy / "session.paramex", "--out", root / "relecture 再開"],
+                         capture_output=True, timeout=90)
     assert run.returncode == 0 and not run.stderr and b"Published 1 " in run.stdout, run
     audit_physics(*audit_tables(out), *data)
     # CLI fallback through the session alias; audit the raw two-column file
@@ -354,6 +361,7 @@ def main():
         gm_row = metrics["gm_max"]
         close(gm_row["Value"] * {"µS": 1e-6, "nS": 1e-9, "S": 1.}[gm_row["Unit"]], gm, "fallback gm")
     print("PASS Independent Transfer, Output, TLM, dielectric, statistics and CSV/OpenXML checks")
+    print("PASS Unicode --extract input, output and saved-session replay")
 
 
 if __name__ == "__main__":

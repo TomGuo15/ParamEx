@@ -3,7 +3,9 @@
 #include "core/utf.h"
 #include "io/session.h"
 #include "platform/fingerprint.h"
+#include <clocale>
 #include <cmath>
+#include <limits>
 using namespace px;
 
 void test_core() {
@@ -13,13 +15,36 @@ void test_core() {
     CHECK(parseNumber(number(d),d) && d==1.2345678901234567);
     CHECK(!parseNumber("1,5",d) && !parseNumber("nan",d) && !parseNumber("1e309",d));
     CHECK(parseNumber("\t+.5E+1\r",d) && d==5);
-    for (auto bad : {"+", "+-1", "++1", " + 1", "1e", "1x", "0x1p2", "inf", "-1e-999"}) {
+    for (auto bad : {"+", "+-1", "++1", " + 1", "1e", "1.0px", "0x10", "0x1p2", "nan", "inf", "-inf",
+                     "1e400", "1e-400", "-1e-999"}) {
         CHECK(!parseNumber(bad,d) && d==5);
     }
-    for (double v : {std::numeric_limits<double>::denorm_min(), std::numeric_limits<double>::max(),
-                     std::nextafter(1.0,2.0), -0.0}) {
+    CHECK(parseNumber("+1.25e-3",d) && d==.00125);
+    CHECK(parseNumber("+.5",d) && d==.5);
+    CHECK(parseNumber("1e-315",d) && d==1e-315 && std::fpclassify(d)==FP_SUBNORMAL);
+    CHECK(parseNumber("1.7976931348623157e308",d) && d==std::numeric_limits<double>::max());
+    auto roundTrip = [&](double v) {
         CHECK(parseNumber(number(v),d) && d==v && std::signbit(d)==std::signbit(v));
+    };
+    for (double v : {std::numeric_limits<double>::denorm_min(), std::numeric_limits<double>::max(),
+                     std::nextafter(1.,0.), std::nextafter(1.,2.), std::numeric_limits<double>::min(),
+                     std::nextafter(std::numeric_limits<double>::min(),0.), 0.}) {
+        roundTrip(v);
+        roundTrip(-v);
     }
+    for (int exponent = -323; exponent <= 308; ++exponent) {
+        const double power = std::pow(10.,exponent);
+        for (double v : {std::nextafter(power,0.), power, std::nextafter(power,INFINITY)}) {
+            roundTrip(v);
+            roundTrip(-v);
+        }
+    }
+    const Text previousLocale = std::setlocale(LC_NUMERIC,nullptr);
+    CHECK(std::setlocale(LC_NUMERIC,"German_Germany.1252"));
+    CHECK(std::string_view(std::localeconv()->decimal_point)==",");
+    CHECK(parseNumber("+12.5",d) && d==12.5 && !parseNumber("12,5",d));
+    CHECK(number(d)=="12.5" && formatNumber(d,3)=="12.5");
+    CHECK(std::setlocale(LC_NUMERIC,previousLocale.c_str()));
     CHECK(number(0.30000000000000004)=="0.30000000000000004");
     CHECK(formatNumber(12.3456,4)=="12.35");
     px::Vector<Point> xy={{1,3},{2,5},{3,7}};

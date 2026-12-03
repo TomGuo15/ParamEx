@@ -2,6 +2,7 @@
 #include "../src/physics/analysis.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace {
 using namespace px;
@@ -172,6 +173,141 @@ void transferWindowTests() {
     CHECK(!has(a,"VT") && result(a,"SS").status == "Warn" && result(a,"SS").n == 4);
 }
 
+void transferPolarityTests() {
+    for (double bias : {.1, 20.}) for (double vt : {-2., 0., 2.5}) for (bool reversed : {false,true}) {
+        Sweep n;
+        n.meta["VDS"] = number(bias);
+        n.columns = {{Role::VG,"VG",{}},{Role::ID,"ID",{}},{Role::IG,"IG",{}},{Role::VD,"VD",{}}};
+        auto addRow = [&](int i, double shift) {
+            const double drive = .25*i-shift;
+            const double amps = drive < 1 ? 1e-7*std::pow(10.,drive-1) :
+                bias > 1 ? 1e-7*drive*drive : 1e-7*(drive-bias/2);
+            n.columns[0].values.push_back(vt+.25*i);
+            n.columns[1].values.push_back(amps);
+            n.columns[2].values.push_back(1e-12);
+            n.columns[3].values.push_back(bias);
+        };
+        for (int i = -20; i <= 40; ++i) addRow(i,0);
+        for (int i = 40; i >= -20; --i) addRow(i,.5);
+        if (reversed) for (auto& column : n.columns) std::ranges::reverse(column.values);
+        auto p = n;
+        p.meta["VDS"] = number(-bias);
+        for (size_t c : {0u,1u,3u}) for (double& v : p.columns[c].values) v = -v;
+        const auto a = transfer(n,geom()), b = transfer(p,geom());
+        for (auto branch : {"Forward","Reverse"}) {
+            for (auto key : {"VT","Von"}) {
+                const double v = result(a,key,branch).value;
+                CHECK(std::isfinite(v) && result(b,key,branch).value == -v);
+            }
+            for (auto key : {bias > 1 ? "mu_sat" : "mu_lin","SS","Ion/Ioff"}) {
+                const double v = result(a,key,branch).value;
+                CHECK(v > 0 && near(result(b,key,branch).value,v,1e-12));
+            }
+        }
+        CHECK(!has(a,bias > 1 ? "mu_lin" : "mu_sat") && !has(b,bias > 1 ? "mu_lin" : "mu_sat"));
+        const double delta = result(a,"DeltaVT").value;
+        CHECK(near(std::abs(delta),.5,1e-12) && result(b,"DeltaVT").value == -delta);
+    }
+}
+
+void transferCounterexamples() {
+    const double inf = std::numeric_limits<double>::infinity();
+    const auto source = saturation(false);
+    const Override logWindow{"SS","Forward",0,2.5,"Inspect measured log slope"};
+    for (bool all : {false,true}) {
+        auto s = source;
+        for (size_t i = 0; i < s.columns[0].values.size(); ++i)
+            if (all || i%3 == 0) s.columns[2].values[i] = std::abs(s.columns[1].values[i])/2;
+        const auto automatic = result(transfer(s,geom()),"SS");
+        CHECK(automatic.status == "Err" && automatic.reason.find("leakage") != Text::npos);
+        const auto reviewed = result(transfer(s,geom(),{&logWindow,1}),"SS");
+        CHECK(reviewed.status == "Reviewed" && reviewed.reason == logWindow.reason+" [leakage-limited]");
+        CHECK(reviewed.n == 6 && near(reviewed.value,1000,1e-12));
+    }
+    for (double bad : {missing,inf,-inf,0.}) {
+        auto s = source;
+        s.columns[1].values[10] = bad;  // 1 V is interior to the reviewed log interval.
+        const auto a = transfer(s,geom(),{&logWindow,1});
+        CHECK(result(a,"SS").status == "Err");
+        CHECK(a.diagnostics.empty() == (bad == 0));
+        for (const auto& curve : a.curves) if (curve.key == "S") CHECK(std::isnan(curve.points.at(10).y));
+        const auto automatic = result(transfer(s,geom()),"SS");
+        CHECK(automatic.status == "Err" || automatic.xMax < 1 || automatic.xMin > 1);
+    }
+    for (double bad : {missing,inf,-inf}) {
+        auto s = source;
+        s.columns[0].values[20] = bad;
+        const auto a = transfer(s,geom());
+        CHECK(a.diagnostics.back() == "1 invalid transfer row(s).");
+        for (const auto& curve : a.curves) if (curve.key == "gm" || curve.key == "mu" || curve.key == "S")
+            for (size_t i : {19u,20u,21u}) CHECK(std::isnan(curve.points.at(i).y));
+    }
+    for (auto [lo,hi] : {std::pair{2.,1.}, {1.,1.}, {30.,40.}, {.9,1.1}, {-inf,2.}}) {
+        auto w = logWindow;
+        w.xMin = lo; w.xMax = hi;
+        const auto ss = result(transfer(source,geom(),{&w,1}),"SS");
+        CHECK(ss.status == "Err" && !ss.reason.empty());
+    }
+    for (int distinct : {2,3,4}) for (int repeats : {1,3,6}) {
+        Sweep s;
+        s.columns = {{Role::VG,"VG",{}},{Role::ID,"ID",{}},{Role::IG,"IG",{}}};
+        for (int i = 0; i < distinct; ++i) for (int j = 0; j < repeats; ++j) {
+            s.columns[0].values.push_back(.5*i);
+            s.columns[1].values.push_back(std::pow(10.,-11+.5*i));
+            s.columns[2].values.push_back(1e-13);
+        }
+        s.columns[0].values.push_back(3);
+        s.columns[1].values.push_back(1e-6);
+        s.columns[2].values.push_back(1e-13);
+        const auto autoSS = result(transfer(s,geom()),"SS");
+        const auto manualSS = result(transfer(s,geom(),{&logWindow,1}),"SS");
+        if ((autoSS.status == "Err") != (distinct < 4))
+            std::fprintf(stderr,"SS with %d voltages, %d repeats: %g (%s)\n",distinct,repeats,autoSS.value,autoSS.reason.c_str());
+        CHECK((autoSS.status == "Err") == (distinct < 4));
+        CHECK((manualSS.status == "Err") == (distinct < 3));
+        if (distinct >= 3) CHECK(manualSS.status == "Reviewed" && near(manualSS.value,1000,1e-12));
+        if (distinct >= 4) CHECK(near(autoSS.value,1000,1e-12));
+    }
+    for (double bias : {0.,-0.,.1,20.}) for (size_t repeats : {1u,3u,6u}) {
+        Sweep s;
+        s.meta["VDS"] = number(bias);
+        s.columns = {{Role::VG,"VG",{}},{Role::ID,"ID",{}}};
+        for (double vg : {2.,3.}) for (size_t i = 0; i < repeats; ++i) {
+            s.columns[0].values.push_back(vg);
+            s.columns[1].values.push_back(vg == 2. ? 1e-7 : 3e-7);
+        }
+        const Override vtWindow{"VT","Forward",1.5,3.5,"Check duplicate samples"};
+        const Override ssWindow{"SS","Forward",1.5,3.5,"Check duplicate samples"};
+        const auto a = transfer(s,geom());
+        const auto reviewed = transfer(s,geom(),{&vtWindow,1});
+        CHECK(!has(a,"VT") && !has(a,"mu_lin") && !has(a,"mu_sat") && !has(a,"SS"));
+        CHECK(result(reviewed,"VT").status == "Err");
+        CHECK(result(transfer(s,geom(),{&ssWindow,1}),"SS").status == "Err");
+        if (bias == 0) CHECK(result(a,"VT").reason.find("nonzero drain bias") != Text::npos);
+        for (const auto& curve : a.curves) if (curve.key == "gm" && repeats >= 3)
+            CHECK(std::isnan(curve.points[1].y));
+    }
+    for (bool repeatedTurn : {false,true}) {
+        auto s = saturation(true);
+        if (!repeatedTurn) for (auto& c : s.columns) c.values.erase(c.values.begin()+33);
+        const auto a = transfer(s,geom());
+        CHECK(result(a,"direction","Forward").value == -1 && result(a,"direction","Reverse").value == 1);
+        CHECK(a.curves[0].points.size() == 33 && a.curves[6].points.size() == 33);
+        CHECK(a.curves[0].points.back().x == a.curves[6].points.front().x);
+        CHECK((a.curves[0].points.back().y != a.curves[6].points.front().y) == repeatedTurn);
+    }
+    // A short out-of-order run is split at its reversals in acquisition order.
+    Sweep unsorted;
+    unsorted.meta["VDS"] = "20";
+    unsorted.columns = {{Role::VG,"VG",{0,2,1,3}}, {Role::ID,"ID",{0,4,1,9}}};
+    const auto a = transfer(unsorted,geom());
+    CHECK(!has(a,"VT") && !has(a,"SS"));
+    CHECK(result(a,"direction","Forward").value == 1);
+    CHECK(result(a,"direction","Reverse").value == -1);
+    CHECK(result(a,"direction","Forward 2").value == 1);
+    CHECK(a.curves[0].points.back().x == 2 && a.curves[5].points.back().x == 1 && a.curves[10].points.back().x == 3);
+}
+
 void dielectricTests() {
     auto g = geom();
     Sweep s;
@@ -292,6 +428,24 @@ void tlmTests() {
     CHECK(near(result(negative,"Rsh").value,1e5));
     for (auto key : {"RcW","2Rc","Rc","LT"})
         CHECK(!has(negative,key) && result(negative,key).reason == "Negative contact intercept.");
+    const Override review{"Rsh","Ohmic",10,40,"Review length series"};
+    const auto reviewed = tlm(items,{&review,1});
+    CHECK(result(reviewed,"Rsh").status == "Reviewed" && result(reviewed,"Rsh").reason == review.reason);
+    CHECK(result(reviewed,"2Rc").status == "Err" && result(reviewed,"2Rc").reason == "Negative contact intercept.");
+    for (auto [lo,hi] : {std::pair{40.,10.}, {20.,20.}, {50.,60.}, {9.,11.}}) {
+        auto w = review;
+        w.xMin = lo; w.xMax = hi;
+        const auto rejected = result(tlm(items,{&w,1}),"Rsh");
+        CHECK(rejected.status == "Err" && !rejected.reason.empty());
+    }
+    for (size_t i = 0; i < sweeps.size(); ++i) {
+        const double resistance = 50000. - 10000.*(1u << i);
+        sweeps[i].columns[0].values[0] = -.1/resistance;
+        sweeps[i].columns[1].values[0] = .1/resistance;
+    }
+    const auto downhill = result(tlm(items,{&review,1}),"Rsh");
+    CHECK(downhill.status == "Err" && downhill.reason.find("TLM slope") != Text::npos &&
+          downhill.reason.find(review.reason) != Text::npos);
     sweeps[0].columns[0].values[0] = missing;
     CHECK(!has(tlm(items),"Rsh"));
 }
@@ -316,6 +470,8 @@ void statisticsTests() {
 void test_physics() {
     transferTests();
     transferWindowTests();
+    transferPolarityTests();
+    transferCounterexamples();
     dielectricTests();
     outputTests();
     tlmTests();
