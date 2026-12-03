@@ -116,13 +116,13 @@ void Studio::Impl::chart(const Result& res, R r, Plot kind, Str branch, const Ge
         left = draft.xMin;
         right = draft.xMax;
     }
-    // Include the same extrapolated endpoints that the fit renderer draws.
+    // Include extrapolated Output fit endpoints without letting steep Transfer fits distort log or zero-based scales.
     const Metric* fit = editing ? &preview : m;
-    if (fit && !cv && std::isfinite(fit->value)) {
-        auto include = [&](double v) { yr[0].add((fit->slope * (out ? std::abs(v) : v) + fit->intercept) * mult); };
+    if (out && fit && std::isfinite(fit->value)) {
+        auto include = [&](double v) { yr[0].add((fit->slope * std::abs(v) + fit->intercept) * mult); };
         include(xr.lo);
         include(xr.hi);
-        if (out && xr.lo < 0 && xr.hi > 0) include(0);
+        if (xr.lo < 0 && xr.hi > 0) include(0);
     }
     const bool marker = frequency && left == right;
     const char* unit = frequency ? " Hz" : " V";

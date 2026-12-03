@@ -467,7 +467,7 @@ struct Desktop {
             complete();
             return 0;
         case WM_CLOSE:
-            if (!endEdit(true)) return 0;
+            endEdit(false);
             KillTimer(hwnd, updateTimer);
             if (cancelUpdate) SetEvent(cancelUpdate);
             if (job) {

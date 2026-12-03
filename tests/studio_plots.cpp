@@ -31,10 +31,12 @@ void checkPlotCases() {
     CHECK(hasText("|I_{D}|") && hasText("g_{m}") && hasText("Fit"));
     const auto& vt = scene.bands.front();
     CHECK(std::abs(vt.value - 2.) < 1e-8 && std::abs(-vt.intercept / vt.slope - vt.value) > .049);
-    CHECK(vt.yLo <= 0 && vt.yHi > 0);
+    CHECK(vt.yLo == 0 && vt.yHi > 0);
     scene.items.clear();
     scene.chart(r, rect, Plot::log, "Forward");
     CHECK(hasText("|I_{D}|") && !hasText("|I_{G}|"));
+    const auto& ss = scene.bands.back();
+    CHECK(ss.yLo >= -12 && ss.yHi <= -3);
     for (auto& curve : r.analysis.curves) curve.branch = "Reverse";
     for (auto& metric : r.analysis.metrics)
         if (metric.branch == "Forward") metric.branch = "Reverse";
