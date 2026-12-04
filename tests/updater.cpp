@@ -123,9 +123,14 @@ void checkShortcut(const fs::path& exe, const fs::path& menu) {
         CHECK(SUCCEEDED(persisted->Load((menu / "ParamEx.lnk").c_str(), STGM_READ)));
         wchar_t value[MAX_PATH]{};
         int icon = -1;
-        CHECK(SUCCEEDED(link->GetPath(value, MAX_PATH, nullptr, 0)) && exe == value);
-        CHECK(SUCCEEDED(link->GetWorkingDirectory(value, MAX_PATH)) && exe.parent_path() == value);
-        CHECK(SUCCEEDED(link->GetIconLocation(value, MAX_PATH, &icon)) && exe == value && icon == 0);
+        // The shell can expand short paths or change casing when loading a shortcut.
+        // Check the resolved filesystem objects, not the spelling of their paths.
+        CHECK(link->GetPath(value, MAX_PATH, nullptr, 0) == S_OK);
+        CHECK(fs::equivalent(exe, value));
+        CHECK(link->GetWorkingDirectory(value, MAX_PATH) == S_OK);
+        CHECK(fs::equivalent(exe.parent_path(), value));
+        CHECK(link->GetIconLocation(value, MAX_PATH, &icon) == S_OK && icon == 0);
+        CHECK(fs::equivalent(exe, value));
         CHECK(SUCCEEDED(link->GetDescription(value, MAX_PATH)) &&
               std::wstring_view(value) == L"Thin-film transistor, TLM and dielectric parameter extraction");
     }
