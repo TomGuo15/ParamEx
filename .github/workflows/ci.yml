@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and test
+        shell: cmd
+        run: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build\build-cpp.ps1
+      - name: Verify PE product version
+        run: ./build/release-version.ps1 -Executable dist/ParamEx.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ParamEx-windows-x64
+          path: dist/ParamEx.exe
+          if-no-files-found: error

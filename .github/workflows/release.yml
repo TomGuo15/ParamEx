@@ -1,0 +1,102 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve and validate release tag
+        id: release
+        run: |
+          $version = ./build/release-version.ps1
+          $tag = "v$version"
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_NAME -cne $tag) {
+            throw "Tag $env:GITHUB_REF_NAME does not match PX_RELEASE_VERSION ($tag)"
+          }
+          $asset = "ParamEx-$tag-windows-x64.exe"
+          "version=$version", "tag=$tag", "asset=$asset" >> $env:GITHUB_OUTPUT
+      - name: Build and test
+        shell: cmd
+        run: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build\build-cpp.ps1
+      - name: Package and verify PE product version
+        id: package
+        env:
+          ASSET: ${{ steps.release.outputs.asset }}
+        run: |
+          Copy-Item -LiteralPath dist/ParamEx.exe -Destination $env:ASSET
+          ./build/release-version.ps1 -Executable $env:ASSET
+          $size = (Get-Item -LiteralPath $env:ASSET).Length
+          $kib = ([decimal]$size / 1024).ToString([Globalization.CultureInfo]::InvariantCulture)
+          $sha = (Get-FileHash -LiteralPath $env:ASSET -Algorithm SHA256).Hash.ToLowerInvariant()
+          "size=$size", "kib=$kib", "sha=$sha" >> $env:GITHUB_OUTPUT
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ steps.release.outputs.asset }}
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release.outputs.version }}
+          TAG: ${{ steps.release.outputs.tag }}
+          ASSET: ${{ steps.release.outputs.asset }}
+          SIZE: ${{ steps.package.outputs.size }}
+          KIB: ${{ steps.package.outputs.kib }}
+          SHA256: ${{ steps.package.outputs.sha }}
+        run: |
+          # A release must serve a binary built from its tagged commit.
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE) { throw 'Cannot resolve the built commit' }
+          $ref = "refs/tags/$env:TAG"
+          $refs = git ls-remote origin $ref "$ref^{}"
+          if ($LASTEXITCODE) { throw "Cannot resolve remote tag $env:TAG" }
+          if ($refs) {
+            # An annotated tag has a second (peeled) row containing its commit.
+            $tagCommit = (($refs | Select-Object -Last 1) -split '\s+')[0]
+            if ($tagCommit -ne $commit) { throw "Remote tag $env:TAG does not point to $commit" }
+            $createRef = @('--verify-tag')
+          } elseif ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            $createRef = @('--target', $commit)
+          } else {
+            throw "Remote tag $env:TAG no longer exists"
+          }
+
+          $notesPath = Join-Path $env:RUNNER_TEMP 'paramex-release-notes.md'
+          $notes = gh api "repos/$env:GITHUB_REPOSITORY/releases/generate-notes" --method POST `
+            -f "tag_name=$env:TAG" -f "target_commitish=$commit" --jq '.body'
+          if ($LASTEXITCODE) { throw "Cannot generate release notes for $env:TAG" }
+          $owner = $env:GITHUB_REPOSITORY_OWNER
+          @(
+            $notes
+            ''
+            "Size: $env:SIZE bytes ($env:KIB KiB)"
+            'SHA-256: `' + $env:SHA256 + '`'
+            ''
+            '`gh attestation verify ' + $env:ASSET + ' --owner ' + $owner + '`'
+          ) | Set-Content -LiteralPath $notesPath -Encoding utf8
+
+          $title = "ParamEx $env:VERSION"
+          gh release view $env:TAG --json tagName 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG $env:ASSET --clobber
+            if ($LASTEXITCODE) { throw "Cannot upload asset for $env:TAG" }
+            gh release edit $env:TAG --title $title --notes-file $notesPath --draft=false --prerelease=false
+          } else {
+            gh release create $env:TAG $env:ASSET --title $title --notes-file $notesPath @createRef
+          }
+          if ($LASTEXITCODE) { throw "Cannot publish release $env:TAG" }
