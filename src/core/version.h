@@ -1,6 +1,6 @@
 #pragma once
 
-#define PX_RELEASE_VERSION(format) format(2,1,3)
+#define PX_RELEASE_VERSION(format) format(2,1,4)
 #define PX_VERSION_TEXT(major,minor,patch) #major "." #minor "." #patch
 
 #ifndef RC_INVOKED
